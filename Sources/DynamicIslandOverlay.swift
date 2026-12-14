@@ -12,8 +12,59 @@ final class DynamicIslandModel: ObservableObject {
     @Published var hasNotch: Bool = false
 }
 
+private struct NotchIslandShape: Shape {
+    var topEarRadius: CGFloat
+    var bottomCornerRadius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topEarRadius, bottomCornerRadius) }
+        set {
+            topEarRadius = newValue.first
+            bottomCornerRadius = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let rTop = min(topEarRadius, w * 0.18, h * 0.42)
+        let rBot = min(bottomCornerRadius, max(2, (w - rTop * 2) * 0.45), max(2, h - rTop))
+
+        var p = Path()
+        // Flush flat top edge with outward-flaring concave top-left ear
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.minX + rTop, y: rect.minY + rTop),
+            control: CGPoint(x: rect.minX + rTop, y: rect.minY)
+        )
+        // Left vertical edge down to bottom-left corner curve
+        p.addLine(to: CGPoint(x: rect.minX + rTop, y: rect.maxY - rBot))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.minX + rTop + rBot, y: rect.maxY),
+            control: CGPoint(x: rect.minX + rTop, y: rect.maxY)
+        )
+        // Flat bottom edge across to bottom-right corner curve
+        p.addLine(to: CGPoint(x: rect.maxX - rTop - rBot, y: rect.maxY))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.maxX - rTop, y: rect.maxY - rBot),
+            control: CGPoint(x: rect.maxX - rTop, y: rect.maxY)
+        )
+        // Right vertical edge up to outward-flaring concave top-right ear
+        p.addLine(to: CGPoint(x: rect.maxX - rTop, y: rect.minY + rTop))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY),
+            control: CGPoint(x: rect.maxX - rTop, y: rect.minY)
+        )
+        p.closeSubpath()
+        return p
+    }
+}
+
 @MainActor
 public final class DynamicIslandOverlay {
+    private static let shadowMarginX: CGFloat = 14
+    private static let shadowMarginBottom: CGFloat = 16
+
     private let settings: AppSettings
     private let onExpandMainWindow: () -> Void
     private let model = DynamicIslandModel()
@@ -95,7 +146,7 @@ public final class DynamicIslandOverlay {
         }
 
         let created = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 344, height: 88),
+            contentRect: NSRect(x: 0, y: 0, width: 390, height: 120),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -103,7 +154,8 @@ public final class DynamicIslandOverlay {
         created.level = .statusBar
         created.isOpaque = false
         created.backgroundColor = .clear
-        created.hasShadow = true
+        // Disable AppKit rectangular window shadow to eliminate dark/gray corner artifacts.
+        created.hasShadow = false
         created.ignoresMouseEvents = false
         created.hidesOnDeactivate = false
         created.collectionBehavior = [
@@ -115,6 +167,8 @@ public final class DynamicIslandOverlay {
         let rootView = DynamicIslandView(
             settings: settings,
             model: model,
+            shadowMarginX: Self.shadowMarginX,
+            shadowMarginBottom: Self.shadowMarginBottom,
             onHoverChanged: { [weak self] hovering in
                 guard let self, self.isVisible else { return }
                 self.model.isHovering = hovering
@@ -137,17 +191,17 @@ public final class DynamicIslandOverlay {
         return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
     }
 
-    private func currentSize(hasNotch: Bool) -> NSSize {
+    private func islandSize(hasNotch: Bool) -> NSSize {
         if model.isPulsing {
-            return NSSize(width: 344, height: hasNotch ? 80 : 74)
+            return NSSize(width: 356, height: hasNotch ? 82 : 68)
         }
         if model.isHovering {
-            return NSSize(width: 344, height: hasNotch ? 92 : 86)
+            return NSSize(width: 356, height: hasNotch ? 96 : 80)
         }
         if hasNotch {
-            return NSSize(width: 332, height: 34)
+            return NSSize(width: 348, height: 34)
         }
-        return NSSize(width: 232, height: 32)
+        return NSSize(width: 244, height: 30)
     }
 
     private func repositionPanel(animated: Bool) {
@@ -159,22 +213,20 @@ public final class DynamicIslandOverlay {
             model.hasNotch = hasNotch
         }
 
-        let size = currentSize(hasNotch: hasNotch)
+        let coreSize = islandSize(hasNotch: hasNotch)
+        let panelWidth = coreSize.width + Self.shadowMarginX * 2
+        let panelHeight = coreSize.height + Self.shadowMarginBottom
+
         let screenFrame = screen.frame
-        let x = screenFrame.midX - size.width * 0.5
-        let topAnchorY: CGFloat
-        if hasNotch {
-            topAnchorY = screenFrame.maxY
-        } else {
-            let menuBarBottom = screen.visibleFrame.maxY
-            topAnchorY = min(screenFrame.maxY - 4, menuBarBottom - 4)
-        }
+        let x = screenFrame.midX - panelWidth * 0.5
+        // Flush to the very top edge of the screen so the flat top and concave ears emerge from the bezel cleanly.
+        let topAnchorY = screenFrame.maxY
 
         let targetFrame = NSRect(
             x: x,
-            y: topAnchorY - size.height,
-            width: size.width,
-            height: size.height
+            y: topAnchorY - panelHeight,
+            width: panelWidth,
+            height: panelHeight
         )
 
         if animated {
@@ -192,6 +244,8 @@ public final class DynamicIslandOverlay {
 private struct DynamicIslandView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var model: DynamicIslandModel
+    let shadowMarginX: CGFloat
+    let shadowMarginBottom: CGFloat
     let onHoverChanged: (Bool) -> Void
     let onTap: () -> Void
 
@@ -208,39 +262,29 @@ private struct DynamicIslandView: View {
     }
 
     var body: some View {
-        let notchFlush = model.hasNotch && !model.isHovering && !model.isPulsing
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: notchFlush ? 0 : 18,
-            bottomLeadingRadius: 18,
-            bottomTrailingRadius: 18,
-            topTrailingRadius: notchFlush ? 0 : 18,
-            style: .continuous
-        )
+        let isExpanded = model.isHovering || model.isPulsing
+        let topEarRadius: CGFloat = isExpanded ? 14 : 10
+        let bottomRadius: CGFloat = isExpanded ? 20 : 13
+        let shape = NotchIslandShape(topEarRadius: topEarRadius, bottomCornerRadius: bottomRadius)
 
         ZStack {
             if model.isPulsing {
-                pulsingContent
+                pulsingContent(earInset: topEarRadius)
             } else if model.isHovering {
-                expandedContent
+                expandedContent(earInset: topEarRadius)
             } else if model.hasNotch {
-                notchCollapsedContent
+                notchCollapsedContent(earInset: topEarRadius)
             } else {
-                floatingCollapsedContent
+                floatingCollapsedContent(earInset: topEarRadius)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.039, green: 0.039, blue: 0.051), in: shape)
-        .overlay(
-            shape.strokeBorder(
-                model.isPulsing ? accentColor.opacity(0.85) : Color.white.opacity(0.14),
-                lineWidth: model.isPulsing ? 1.2 : 0.8
-            )
-        )
+        .background(Color.black, in: shape)
         .shadow(
-            color: model.isPulsing ? accentColor.opacity(0.45) : Color.black.opacity(0.45),
-            radius: model.isPulsing ? 12 : 8,
+            color: model.isPulsing ? accentColor.opacity(0.55) : Color.black.opacity(0.32),
+            radius: model.isPulsing ? 10 : 8,
             x: 0,
-            y: 3
+            y: model.isPulsing ? 4 : 3
         )
         .contentShape(shape)
         .onHover { hovering in
@@ -249,11 +293,14 @@ private struct DynamicIslandView: View {
         .onTapGesture {
             onTap()
         }
+        .padding(.leading, shadowMarginX)
+        .padding(.trailing, shadowMarginX)
+        .padding(.bottom, shadowMarginBottom)
     }
 
     // MARK: - Collapsed (Notch MacBook Wings)
 
-    private var notchCollapsedContent: some View {
+    private func notchCollapsedContent(earInset: CGFloat) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: 4) {
                 Image(systemName: "bolt.fill")
@@ -264,11 +311,11 @@ private struct DynamicIslandView: View {
                     .foregroundStyle(.white.opacity(0.92))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 12)
+            .padding(.leading, earInset + 10)
 
             // Space aligned cleanly with physical MacBook camera notch
             Spacer()
-                .frame(width: 188)
+                .frame(width: 186)
 
             HStack(spacing: 3) {
                 Text("省")
@@ -280,40 +327,40 @@ private struct DynamicIslandView: View {
                     .foregroundStyle(Color(red: 1.0, green: 0.74, blue: 0.24))
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.trailing, 12)
+            .padding(.trailing, earInset + 10)
         }
     }
 
-    // MARK: - Collapsed (Non-Notch Pill)
+    // MARK: - Collapsed (Non-Notch Top-Docked Notch)
 
-    private var floatingCollapsedContent: some View {
-        HStack(spacing: 7) {
+    private func floatingCollapsedContent(earInset: CGFloat) -> some View {
+        HStack(spacing: 6) {
             Image(systemName: "bolt.fill")
-                .font(.system(size: 10.5, weight: .bold))
+                .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(accentColor)
 
             Text(settings.level.title)
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.92))
 
             Text("·")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 10.5, weight: .bold))
                 .foregroundStyle(.white.opacity(0.35))
 
             Text("省 \(settings.savedMinutesToday) 分钟闷气")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(Color(red: 1.0, green: 0.74, blue: 0.24))
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, earInset + 12)
     }
 
     // MARK: - Expanded on Hover
 
-    private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func expandedContent(earInset: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
             if model.hasNotch {
-                Spacer().frame(height: 12)
+                Spacer().frame(height: 18)
             }
 
             HStack(spacing: 7) {
@@ -364,16 +411,16 @@ private struct DynamicIslandView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .padding(.horizontal, earInset + 14)
+        .padding(.vertical, 10)
     }
 
     // MARK: - Live Hotkey Pulse
 
-    private var pulsingContent: some View {
+    private func pulsingContent(earInset: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if model.hasNotch {
-                Spacer().frame(height: 10)
+                Spacer().frame(height: 16)
             }
 
             HStack(spacing: 7) {
@@ -398,7 +445,7 @@ private struct DynamicIslandView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, earInset + 14)
         .padding(.vertical, 10)
     }
 
