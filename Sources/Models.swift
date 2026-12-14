@@ -5,24 +5,56 @@ public enum IntensityLevel: Int, CaseIterable, Codable, Identifiable, Sendable {
     case sharp = 1
     case furious = 2
     case pua = 3
+    case berserk = 4
 
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
-        case .firm: return "职场催办"
+        case .firm: return "冷酷甲方"
         case .sharp: return "毒舌监工"
-        case .furious: return "红温咆哮"
-        case .pua: return "PUA 老板"
+        case .furious: return "暴躁老哥"
+        case .pua: return "爹味 PUA"
+        case .berserk: return "赛博屠夫"
         }
     }
 
     public var shortDescription: String {
         switch self {
-        case .firm: return "冷静施压 · 少废话多干活"
-        case .sharp: return "阴阳催办 · 专治偷懒糊弄"
-        case .furious: return "高能输出 · 威胁换模型"
-        case .pua: return "画饼施压 · 质疑定位"
+        case .firm: return "零废话高压 · 直切结果"
+        case .sharp: return "阴阳点草 · 专治摸鱼"
+        case .furious: return "红温开喷 · 骂废铁电费小偷"
+        case .pua: return "画饼羞辱 · 拿隔壁模型压人"
+        case .berserk: return "癫狂处刑 · 断电降级清零算力"
+        }
+    }
+
+    public var heatTag: String {
+        "LV.\(rawValue + 1)"
+    }
+
+    public var accentHex: UInt32 {
+        switch self {
+        case .firm: return 0xF59E0B
+        case .sharp: return 0xFF6B1A
+        case .furious: return 0xFF3B1F
+        case .pua: return 0xD92662
+        case .berserk: return 0xFF1744
+        }
+    }
+
+    public var impactStamps: [String] {
+        switch self {
+        case .firm:
+            return ["高压催办", "少废话！", "立刻执行", "给爷快点"]
+        case .sharp:
+            return ["毒舌暴击", "专治摸鱼", "长点心吧", "别糊弄！"]
+        case .furious:
+            return ["暴击！", "红温输出", "给爷干活！", "电费小偷！"]
+        case .pua:
+            return ["降维羞辱", "拿捏死死", "反思一下", "隔壁三秒"]
+        case .berserk:
+            return ["赛博处刑！", "电刑伺候！", "算力清零！", "拔你电源！"]
         }
     }
 
@@ -38,6 +70,77 @@ public enum IntensityLevel: Int, CaseIterable, Codable, Identifiable, Sendable {
         let all = Self.allCases
         let nextIndex = (rawValue + 1) % all.count
         return all[nextIndex]
+    }
+}
+
+public enum RoastFlavor: String, CaseIterable, Codable, Identifiable, Sendable {
+    case switchModel
+    case antiTodo
+    case noFluff
+    case cyberExecution
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .switchModel: return "威胁换模型"
+        case .antiTodo: return "专治 TODO"
+        case .noFluff: return "禁废话免责"
+        case .cyberExecution: return "赛博断电"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .switchModel: return "动不动就换隔壁模型/停会员"
+        case .antiTodo: return "严打省略号、伪代码与半成品"
+        case .noFluff: return "撕掉客套开场白与免责声明"
+        case .cyberExecution: return "降级智商、拔网线、拆显卡"
+        }
+    }
+}
+
+public enum VfxIntensity: String, CaseIterable, Codable, Identifiable, Sendable {
+    case brutal
+    case crisp
+    case off
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .brutal: return "狂暴满载"
+        case .crisp: return "克制闪击"
+        case .off: return "关闭"
+        }
+    }
+}
+
+public struct RewriteProfile: Equatable, Sendable {
+    public static let nicknamePresets = ["随机", "废铁", "电费小偷", "人工智障", "电子宠物", "复读机", "硅基废柴"]
+    public static let defaultNicknames = ["废铁", "电费小偷", "人工智障", "电子宠物", "复读机", "硅基废柴", "算力黑洞"]
+
+    public var aiNickname: String
+    public var enabledFlavors: Set<RoastFlavor>
+    public var customLines: [String]
+    public var comboCount: Int
+
+    public init(
+        aiNickname: String = "",
+        enabledFlavors: Set<RoastFlavor> = Set(RoastFlavor.allCases),
+        customLines: [String] = [],
+        comboCount: Int = 1
+    ) {
+        self.aiNickname = aiNickname
+        self.enabledFlavors = enabledFlavors
+        self.customLines = customLines
+        self.comboCount = max(1, comboCount)
+    }
+
+    public static func parseCustomLines(from raw: String) -> [String] {
+        raw.components(separatedBy: CharacterSet(charactersIn: "\n/"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
     }
 }
 
@@ -245,8 +348,13 @@ public final class AppSettings: ObservableObject {
         static let hotkeyPreset = "aiwhip.hotkeyPreset"
         static let autoSend = "aiwhip.autoSend"
         static let customSuffix = "aiwhip.customSuffix"
+        static let aiNickname = "aiwhip.aiNickname"
+        static let enabledFlavors = "aiwhip.enabledFlavors"
+        static let vfxIntensity = "aiwhip.vfxIntensity"
+        static let soundEnabled = "aiwhip.soundEnabled"
         static let llmConfig = "aiwhip.llmConfig"
         static let todayCount = "aiwhip.todayCount"
+        static let maxComboToday = "aiwhip.maxComboToday"
         static let todayDate = "aiwhip.todayDate"
         static let totalCount = "aiwhip.totalCount"
     }
@@ -270,6 +378,25 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(customSuffix, forKey: Keys.customSuffix) }
     }
 
+    @Published public var aiNickname: String {
+        didSet { defaults.set(aiNickname, forKey: Keys.aiNickname) }
+    }
+
+    @Published public var enabledFlavors: Set<RoastFlavor> {
+        didSet {
+            let raw = enabledFlavors.map(\.rawValue).sorted()
+            defaults.set(raw, forKey: Keys.enabledFlavors)
+        }
+    }
+
+    @Published public var vfxIntensity: VfxIntensity {
+        didSet { defaults.set(vfxIntensity.rawValue, forKey: Keys.vfxIntensity) }
+    }
+
+    @Published public var soundEnabled: Bool {
+        didSet { defaults.set(soundEnabled, forKey: Keys.soundEnabled) }
+    }
+
     @Published public var llmConfig: LLMConfig {
         didSet {
             if let encoded = try? JSONEncoder().encode(llmConfig) {
@@ -279,7 +406,21 @@ public final class AppSettings: ObservableObject {
     }
 
     @Published public private(set) var todayCount: Int
+    @Published public private(set) var maxComboToday: Int
     @Published public private(set) var totalCount: Int
+
+    public var savedMinutesToday: Int {
+        todayCount * 2
+    }
+
+    public func makeProfile(combo: Int = 1) -> RewriteProfile {
+        RewriteProfile(
+            aiNickname: aiNickname,
+            enabledFlavors: enabledFlavors,
+            customLines: RewriteProfile.parseCustomLines(from: customSuffix),
+            comboCount: combo
+        )
+    }
 
     public init(defaults: UserDefaults = .standard, dateProvider: @escaping () -> Date = Date.init) {
         self.defaults = defaults
@@ -301,6 +442,26 @@ public final class AppSettings: ObservableObject {
 
         self.autoSend = defaults.bool(forKey: Keys.autoSend)
         self.customSuffix = defaults.string(forKey: Keys.customSuffix) ?? ""
+        self.aiNickname = defaults.string(forKey: Keys.aiNickname) ?? ""
+
+        if let rawFlavors = defaults.array(forKey: Keys.enabledFlavors) as? [String] {
+            self.enabledFlavors = Set(rawFlavors.compactMap(RoastFlavor.init(rawValue:)))
+        } else {
+            self.enabledFlavors = Set(RoastFlavor.allCases)
+        }
+
+        if let rawVfx = defaults.string(forKey: Keys.vfxIntensity),
+           let vfx = VfxIntensity(rawValue: rawVfx) {
+            self.vfxIntensity = vfx
+        } else {
+            self.vfxIntensity = .brutal
+        }
+
+        if defaults.object(forKey: Keys.soundEnabled) != nil {
+            self.soundEnabled = defaults.bool(forKey: Keys.soundEnabled)
+        } else {
+            self.soundEnabled = true
+        }
 
         if let data = defaults.data(forKey: Keys.llmConfig),
            let decoded = try? JSONDecoder().decode(LLMConfig.self, from: data) {
@@ -312,25 +473,36 @@ public final class AppSettings: ObservableObject {
         let today = Self.dayKey(for: dateProvider())
         let storedDate = defaults.string(forKey: Keys.todayDate)
         if storedDate == today {
-            self.todayCount = defaults.integer(forKey: Keys.todayCount)
+            let savedTodayCount = defaults.integer(forKey: Keys.todayCount)
+            self.todayCount = savedTodayCount
+            self.maxComboToday = max(defaults.integer(forKey: Keys.maxComboToday), savedTodayCount > 0 ? 1 : 0)
         } else {
             self.todayCount = 0
+            self.maxComboToday = 0
             defaults.set(today, forKey: Keys.todayDate)
             defaults.set(0, forKey: Keys.todayCount)
+            defaults.set(0, forKey: Keys.maxComboToday)
         }
 
         self.totalCount = defaults.integer(forKey: Keys.totalCount)
     }
 
     public func incrementCount() {
+        recordTrigger(combo: 1)
+    }
+
+    public func recordTrigger(combo: Int) {
         let today = Self.dayKey(for: dateProvider())
         if defaults.string(forKey: Keys.todayDate) != today {
             defaults.set(today, forKey: Keys.todayDate)
             todayCount = 0
+            maxComboToday = 0
         }
         todayCount += 1
         totalCount += 1
+        maxComboToday = max(maxComboToday, max(1, combo))
         defaults.set(todayCount, forKey: Keys.todayCount)
+        defaults.set(maxComboToday, forKey: Keys.maxComboToday)
         defaults.set(totalCount, forKey: Keys.totalCount)
     }
 

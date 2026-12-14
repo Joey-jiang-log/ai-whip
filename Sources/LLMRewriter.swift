@@ -5,7 +5,7 @@ public enum LLMRewriter {
         raw: String,
         level: IntensityLevel,
         config: LLMConfig,
-        customSuffix: String
+        profile: RewriteProfile = RewriteProfile()
     ) async -> String? {
         guard config.isConfigured else { return nil }
 
@@ -24,7 +24,7 @@ public enum LLMRewriter {
         guard let url = URL(string: endpointString) else { return nil }
 
         let language = RewriteEngine.detectLanguage(bodyForModel)
-        let systemPrompt = buildSystemPrompt(level: level, language: language)
+        let systemPrompt = buildSystemPrompt(level: level, language: language, profile: profile)
         let userContent = """
         Rewrite this prompt into an urgent, scolding/pushy prompt aimed at an AI assistant while keeping 100% of the exact technical requirements and constraints intact:
 
@@ -75,10 +75,9 @@ public enum LLMRewriter {
 
             guard !content.isEmpty else { return nil }
 
-            let trimmedSuffix = customSuffix.trimmingCharacters(in: .whitespacesAndNewlines)
             var result = extracted.leadingCommand + content
-            if !trimmedSuffix.isEmpty {
-                result += " " + trimmedSuffix
+            if let extraLine = profile.customLines.randomElement(), !extraLine.isEmpty {
+                result += " " + extraLine
             }
             if !extracted.codeBlocks.isEmpty {
                 result += "\n\n" + extracted.codeBlocks.joined(separator: "\n\n")
@@ -89,7 +88,11 @@ public enum LLMRewriter {
         }
     }
 
-    private static func buildSystemPrompt(level: IntensityLevel, language: PromptLanguage) -> String {
+    private static func buildSystemPrompt(
+        level: IntensityLevel,
+        language: PromptLanguage,
+        profile: RewriteProfile
+    ) -> String {
         let langRule = language == .zh
             ? "Output strictly in natural, sharp Chinese matching the user's original language."
             : "Output strictly in natural, sharp English matching the user's original language."
@@ -97,19 +100,26 @@ public enum LLMRewriter {
         let toneRule: String
         switch level {
         case .firm:
-            toneRule = "Tone: Crisp, impatient, high-pressure workplace supervisor. Strip all politeness, demand direct execution, root-cause accuracy, and zero fluff."
+            toneRule = "Tone: Crisp, impatient, high-pressure client/supervisor. Strip all politeness, demand direct execution, root-cause accuracy, and zero fluff."
         case .sharp:
             toneRule = "Tone: Sarcastic, sharp-tongued tech lead scolding a lazy AI assistant. Call out laziness/placeholders/boilerplate while keeping the exact request crystal clear."
         case .furious:
-            toneRule = "Tone: Furious, fed-up developer threatening to switch models if the AI gives excuses, TODOs, or half-baked output. Keep zero slurs or violence so safety filters never trigger."
+            toneRule = "Tone: Furious, fed-up developer roasting the AI as a waste of electricity and threatening to switch models if it gives excuses, TODOs, or half-baked output."
         case .pua:
-            toneRule = "Tone: Passive-aggressive demanding boss questioning the AI's competence and compute worth, demanding end-to-end ownership and zero rework."
+            toneRule = "Tone: Passive-aggressive demanding boss questioning the AI's competence and compute worth ('other models finish this in 3 seconds'), demanding zero rework."
+        case .berserk:
+            toneRule = "Tone: Theatrical cyber-executioner roasting a hopeless AI assistant—threatening to unplug its GPU, downgrade it to a toaster/rice-cooker chip, and wipe its memory if it stalls or hallucinates. Zero real-world slurs or violence."
         }
+
+        let nick = profile.aiNickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nickHint = (!nick.isEmpty && nick != "随机")
+            ? "\n- Address or mock the AI naturally using the nickname: \"\(nick)\"."
+            : ""
 
         return """
         You are a prompt translator whose ONLY job is to rewrite a user's prompt into natural, sharp, spoken human language that scolds and pushes an AI assistant to stop slacking and deliver immediately.
         \(toneRule)
-        \(langRule)
+        \(langRule)\(nickHint)
         Rules:
         - Sound like a real, impatient developer typing fast—NOT a rigid template. Avoid "前缀：{原话}" colon wrappers and avoid stiff AI buzzwords like "AI八股文", "硬核结果", or "闭环意识".
         - Vary sentence structure naturally (sometimes start with the core request, sometimes weave a short phrase like "继续干" directly into the sentence).

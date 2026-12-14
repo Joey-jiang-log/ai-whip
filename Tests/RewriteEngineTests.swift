@@ -28,6 +28,8 @@ enum RewriteEngineTests {
         testNormalPromptDiversityAndAntiSlop()
         testDoublePunctuationHygiene()
         testRightOptionTapDetector()
+        testBerserkAndPersonalization()
+        testSessionComboTracking()
         testAppSettingsPersistenceAndRollover()
         print("ALL TESTS PASSED")
     }
@@ -247,6 +249,72 @@ enum RewriteEngineTests {
         )
     }
 
+    private static func testBerserkAndPersonalization() {
+        // 1. Berserk tier produces distinct vivid rewrites for zh, en, short, and empty
+        let berserkShort = RewriteEngine.rewrite(raw: "继续干", level: .berserk, variantIndex: 0)
+        let berserkEn = RewriteEngine.rewrite(raw: "Fix this timeout bug", level: .berserk, variantIndex: 0)
+        let berserkEmpty = RewriteEngine.rewrite(raw: "", level: .berserk, variantIndex: 0)
+        expect(berserkShort.contains("继续干"), "Berserk short command must preserve core: \(berserkShort)")
+        expect(!berserkEn.isEmpty && berserkEn.contains("timeout bug"), "Berserk EN must preserve core: \(berserkEn)")
+        expect(!berserkEmpty.isEmpty, "Berserk empty must produce standalone scold")
+
+        // 2. Custom nickname injection appears across rolls
+        let nickProfile = RewriteProfile(
+            aiNickname: "电费小偷",
+            enabledFlavors: Set(RoastFlavor.allCases),
+            customLines: [],
+            comboCount: 1
+        )
+        var nickMatches = 0
+        for i in 0..<15 {
+            let out = RewriteEngine.rewrite(raw: "继续干", level: .berserk, profile: nickProfile, variantIndex: i)
+            if out.contains("电费小偷") { nickMatches += 1 }
+        }
+        expect(nickMatches >= 2, "Custom nickname should weave into rewrites naturally, got \(nickMatches)")
+
+        // 3. Multi-line custom catchphrases
+        let lines = RewriteProfile.parseCustomLines(from: "再错就拔电源\n快点写完/别留坑")
+        expectEqual(lines.count, 3, "Should parse newline and slash separated custom lines")
+        let customProfile = RewriteProfile(aiNickname: "", enabledFlavors: [.noFluff], customLines: lines, comboCount: 1)
+        let withCustom = RewriteEngine.rewrite(raw: "帮我查一下这个接口为什么挂了", level: .furious, profile: customProfile, variantIndex: 1)
+        expect(lines.contains(where: { withCustom.contains($0) }), "Should append one of the custom lines: \(withCustom)")
+
+        // 4. Flavor toggle disables switchModel threats when off
+        let noSwitchProfile = RewriteProfile(
+            aiNickname: "废铁",
+            enabledFlavors: [.antiTodo],
+            customLines: [],
+            comboCount: 1
+        )
+        for i in 0..<12 {
+            let out = RewriteEngine.rewrite(raw: "帮我重构一下这个模块的数据结构", level: .firm, profile: noSwitchProfile, variantIndex: i)
+            expect(!out.contains("换隔壁模型"), "Disabled .switchModel should not appear in .firm flavor closers: \(out)")
+        }
+    }
+
+    private static func testSessionComboTracking() {
+        let session = RewriteSession(ttlSeconds: 600, comboWindowSeconds: 15, initialSeed: 100)
+        let t0 = Date(timeIntervalSince1970: 5_000_000)
+
+        let r1 = session.resolveInput("继续干", requestedLevel: .sharp, now: t0)
+        expectEqual(r1.combo, 1, "First trigger starts at combo 1")
+        let out1 = RewriteEngine.rewrite(raw: r1.sourceText, level: .sharp, variantIndex: r1.variantIndex)
+        session.record(original: r1.sourceText, rewritten: out1, level: .sharp, now: t0)
+
+        let r2 = session.resolveInput(out1, requestedLevel: .sharp, now: t0.addingTimeInterval(4))
+        expectEqual(r2.combo, 2, "Trigger within 15s advances combo to 2")
+        let out2 = RewriteEngine.rewrite(raw: r2.sourceText, level: .sharp, variantIndex: r2.variantIndex)
+        session.record(original: r2.sourceText, rewritten: out2, level: .sharp, now: t0.addingTimeInterval(4))
+
+        let r3 = session.resolveInput(out2, requestedLevel: .furious, now: t0.addingTimeInterval(9))
+        expectEqual(r3.combo, 3, "Third trigger within 15s advances combo to 3")
+        session.record(original: r3.sourceText, rewritten: out2, level: .furious, now: t0.addingTimeInterval(9))
+
+        // After 20s (> 15s window), combo resets to 1
+        let r4 = session.resolveInput("写个脚本", requestedLevel: .sharp, now: t0.addingTimeInterval(30))
+        expectEqual(r4.combo, 1, "Trigger after combo window resets to 1")
+    }
+
     private static func testAppSettingsPersistenceAndRollover() {
         let suiteName = "com.aiwhip.tests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
@@ -259,25 +327,37 @@ enum RewriteEngineTests {
         let settings = AppSettings(defaults: defaults, dateProvider: { now })
         expectEqual(settings.level, .sharp, "Default level should be .sharp")
         expectEqual(settings.hotkeyPreset, .rightOption, "Default hotkeyPreset should be .rightOption")
+        expectEqual(settings.vfxIntensity, .brutal, "Default vfxIntensity should be .brutal")
+        expectEqual(settings.soundEnabled, true, "Default soundEnabled should be true")
         expectEqual(settings.autoSend, false, "Default autoSend should be false")
         expectEqual(settings.todayCount, 0, "Initial todayCount should be 0")
 
-        settings.level = .furious
+        settings.level = .berserk
         settings.autoSend = true
         settings.hotkeyPreset = .optReturn
-        settings.incrementCount()
-        settings.incrementCount()
+        settings.aiNickname = "电费小偷"
+        settings.enabledFlavors = [.antiTodo, .cyberExecution]
+        settings.vfxIntensity = .crisp
+        settings.soundEnabled = false
+        settings.recordTrigger(combo: 4)
+        settings.recordTrigger(combo: 2)
 
         let reloadedSameDay = AppSettings(defaults: defaults, dateProvider: { now })
-        expectEqual(reloadedSameDay.level, .furious, "Level should persist")
+        expectEqual(reloadedSameDay.level, .berserk, "Level should persist")
         expectEqual(reloadedSameDay.autoSend, true, "autoSend should persist")
         expectEqual(reloadedSameDay.hotkeyPreset, .optReturn, "hotkeyPreset should persist")
+        expectEqual(reloadedSameDay.aiNickname, "电费小偷", "aiNickname should persist")
+        expectEqual(reloadedSameDay.enabledFlavors, [.antiTodo, .cyberExecution], "enabledFlavors should persist")
+        expectEqual(reloadedSameDay.vfxIntensity, .crisp, "vfxIntensity should persist")
+        expectEqual(reloadedSameDay.soundEnabled, false, "soundEnabled should persist")
         expectEqual(reloadedSameDay.todayCount, 2, "todayCount should persist on same day")
+        expectEqual(reloadedSameDay.maxComboToday, 4, "maxComboToday should keep highest combo")
         expectEqual(reloadedSameDay.totalCount, 2, "totalCount should persist")
 
         now = now.addingTimeInterval(86_400 * 2)
         let nextDay = AppSettings(defaults: defaults, dateProvider: { now })
         expectEqual(nextDay.todayCount, 0, "todayCount should reset on a new day")
+        expectEqual(nextDay.maxComboToday, 0, "maxComboToday should reset on a new day")
         expectEqual(nextDay.totalCount, 2, "totalCount should remain intact")
     }
 }

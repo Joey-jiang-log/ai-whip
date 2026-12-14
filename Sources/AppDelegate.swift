@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let session = RewriteSession()
     private let hotkeyManager = HotkeyManager()
     private let hudOverlay = HudOverlay()
+    private let impactOverlay = ImpactOverlay()
+    private let soundFX = SoundFX()
 
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
@@ -32,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private var distributedObserver: NSObjectProtocol?
     private var isTransforming = false
+    private var testVfxCombo = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if terminateIfDuplicateInstance() {
@@ -44,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isAccessibilityTrusted: trusted,
             onHotkeyPresetChanged: { [weak self] preset in
                 self?.hotkeyManager.register(preset: preset)
+                self?.hotkeyManager.ensureActive()
                 self?.statusItem?.button?.toolTip = "催AI — 按 \(preset.displayLabel) 原地替你骂 AI"
                 self?.hudOverlay.show(title: "快捷键已切换为 \(preset.displayLabel)")
             },
@@ -54,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onRefreshPermission: { [weak self] in
                 self?.refreshPermissionStatus(showFeedback: true)
+            },
+            onTestVfx: { [weak self] level in
+                self?.triggerTestVfx(level: level)
             },
             onQuit: {
                 NSApplication.shared.terminate(nil)
@@ -123,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pop = NSPopover()
         pop.behavior = .transient
         pop.animates = true
+        pop.appearance = NSAppearance(named: .darkAqua)
         pop.contentViewController = NSHostingController(rootView: PopoverView(controller: controller))
         popover = pop
     }
@@ -186,19 +194,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             let hosting = NSHostingController(rootView: PopoverView(controller: controller))
             let created = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 324, height: 520),
+                contentRect: NSRect(x: 0, y: 0, width: 364, height: 550),
                 styleMask: [.titled, .closable, .utilityWindow],
                 backing: .buffered,
                 defer: false
             )
             created.title = "催AI"
+            created.appearance = NSAppearance(named: .darkAqua)
+            created.titlebarAppearsTransparent = true
+            created.backgroundColor = NSColor(srgbRed: 0.08, green: 0.085, blue: 0.10, alpha: 1.0)
             created.isReleasedWhenClosed = false
             created.level = .floating
             created.collectionBehavior = [.moveToActiveSpace]
             created.contentViewController = hosting
             let fit = hosting.view.fittingSize
             if fit.width > 0 && fit.height > 0 {
-                created.setContentSize(NSSize(width: max(318, fit.width), height: min(590, max(440, fit.height))))
+                created.setContentSize(NSSize(width: max(364, fit.width), height: min(580, max(480, fit.height))))
             }
             floatingPanel = created
             panel = created
@@ -216,6 +227,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApplication.shared.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func triggerTestVfx(level: IntensityLevel) {
+        testVfxCombo = (testVfxCombo % 5) + 1
+        let targetRect: CGRect
+        if let panel = floatingPanel, panel.isVisible {
+            let pf = panel.frame
+            targetRect = CGRect(x: pf.minX + 18, y: pf.minY + 48, width: pf.width - 36, height: 78)
+        } else if let popWindow = popover?.contentViewController?.view.window, popWindow.isVisible {
+            let pf = popWindow.frame
+            targetRect = CGRect(x: pf.minX + 18, y: pf.minY + 48, width: pf.width - 36, height: 78)
+        } else {
+            targetRect = TextBridge.focusedInputScreenRect()
+        }
+
+        let effectiveIntensity: VfxIntensity = settings.vfxIntensity == .off ? .brutal : settings.vfxIntensity
+        let stamp = level.impactStamps.randomElement() ?? "暴击！"
+        impactOverlay.fire(
+            around: targetRect,
+            level: level,
+            intensity: effectiveIntensity,
+            combo: testVfxCombo,
+            stampText: stamp
+        )
+        if settings.soundEnabled {
+            soundFX.play(level: level, combo: testVfxCombo)
+        }
     }
 
     private func startPermissionPollingIfNeeded() {
@@ -240,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             permissionTimer = nil
             if !previouslyTrusted || showFeedback {
                 hudOverlay.show(
-                    title: "辅助功能已授权，随时开骂",
+                    title: "辅助功能已授权，随时开喷",
                     subtitle: "去任意 AI 输入框按 \(settings.hotkeyPreset.displayLabel) 试试"
                 )
             }
@@ -272,17 +310,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let targetLevel: IntensityLevel = escalate ? settings.cycleLevel() : settings.level
-        let customSuffix = settings.customSuffix
+        let baseProfile = settings.makeProfile(combo: 1)
         let llmConfig = settings.llmConfig
         let autoSend = settings.autoSend
+        let inputRect = TextBridge.focusedInputScreenRect()
 
         var didReroll = false
         var usedLLM = false
+        var comboCount = 1
 
         let outcome = await TextBridge.performTransform(
             transform: { [session] captured in
-                let resolved = session.resolveInput(captured, requestedLevel: targetLevel)
+                let resolved = session.resolveInput(captured, requestedLevel: targetLevel, profile: baseProfile)
                 didReroll = resolved.isReroll
+                comboCount = resolved.combo
+
+                var activeProfile = baseProfile
+                activeProfile.comboCount = comboCount
 
                 let rewritten: String
                 if llmConfig.isConfigured,
@@ -291,7 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                        raw: resolved.sourceText,
                        level: targetLevel,
                        config: llmConfig,
-                       customSuffix: customSuffix
+                       profile: activeProfile
                    ) {
                     rewritten = llmOutput
                     usedLLM = true
@@ -299,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     rewritten = RewriteEngine.rewrite(
                         raw: resolved.sourceText,
                         level: targetLevel,
-                        customSuffix: customSuffix,
+                        profile: activeProfile,
                         variantIndex: resolved.variantIndex
                     )
                 }
@@ -323,36 +367,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
 
         case .copiedForTerminal:
-            settings.incrementCount()
+            settings.recordTrigger(combo: comboCount)
+            fireFeedbackVFX(around: inputRect, level: targetLevel, combo: comboCount)
             hudOverlay.show(
                 title: "\(targetLevel.hudPrefix) · 已转译并复制",
                 subtitle: "终端模式：直接按 ⌘V 粘贴"
             )
 
         case .replacedInPlace(let isEmptySeed, let sent):
-            settings.incrementCount()
-            let title: String
-            if escalate {
-                title = "\(targetLevel.hudPrefix) · 已升级重译"
-            } else if didReroll {
-                title = "\(targetLevel.hudPrefix) · 已换一句"
-            } else if isEmptySeed {
-                title = "\(targetLevel.hudPrefix) · 已填入催办话术"
-            } else if sent {
-                title = "\(targetLevel.hudPrefix) · 已转译并发送"
-            } else {
-                title = "\(targetLevel.hudPrefix) · 已替你骂好"
-            }
+            settings.recordTrigger(combo: comboCount)
+            fireFeedbackVFX(around: inputRect, level: targetLevel, combo: comboCount)
 
-            let subtitle: String?
-            if usedLLM {
-                subtitle = sent ? "模型改写 · 已自动发送" : "模型改写 · 再按可换一句"
-            } else if !sent {
-                subtitle = "按 ↩ 发送 · 再按 \(settings.hotkeyPreset.displayLabel) 换一句"
-            } else {
-                subtitle = nil
+            if settings.vfxIntensity == .off || escalate || sent || usedLLM {
+                let title: String
+                if escalate {
+                    title = "\(targetLevel.hudPrefix) · 火力升级！"
+                } else if didReroll {
+                    title = comboCount >= 2 ? "\(targetLevel.hudPrefix) · COMBO ×\(comboCount)" : "\(targetLevel.hudPrefix) · 已换一句"
+                } else if isEmptySeed {
+                    title = "\(targetLevel.hudPrefix) · 直接开喷！"
+                } else if sent {
+                    title = "\(targetLevel.hudPrefix) · 已转译并发送"
+                } else {
+                    title = "\(targetLevel.hudPrefix) · 已替你骂好"
+                }
+
+                let subtitle: String? = usedLLM ? (sent ? "模型改写 · 已自动发送" : "模型改写 · 再按可换一句") : nil
+                hudOverlay.show(title: title, subtitle: subtitle)
             }
-            hudOverlay.show(title: title, subtitle: subtitle)
+        }
+    }
+
+    private func fireFeedbackVFX(around rect: CGRect, level: IntensityLevel, combo: Int) {
+        let stamp = level.impactStamps.randomElement() ?? "暴击！"
+        impactOverlay.fire(
+            around: rect,
+            level: level,
+            intensity: settings.vfxIntensity,
+            combo: combo,
+            stampText: stamp
+        )
+        if settings.soundEnabled {
+            soundFX.play(level: level, combo: combo)
         }
     }
 

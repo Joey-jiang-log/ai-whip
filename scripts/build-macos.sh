@@ -61,6 +61,7 @@ for arch in "${ARCHS[@]}"; do
     -framework SwiftUI \
     -framework Carbon \
     -framework CoreGraphics \
+    -framework QuartzCore \
     -framework ApplicationServices \
     -framework ServiceManagement \
     "$ROOT/Sources/Models.swift" \
@@ -69,6 +70,8 @@ for arch in "${ARCHS[@]}"; do
     "$ROOT/Sources/HotkeyManager.swift" \
     "$ROOT/Sources/TextBridge.swift" \
     "$ROOT/Sources/HudOverlay.swift" \
+    "$ROOT/Sources/ImpactOverlay.swift" \
+    "$ROOT/Sources/SoundFX.swift" \
     "$ROOT/Sources/PopoverView.swift" \
     "$ROOT/Sources/AppDelegate.swift" \
     -o "$WORK_DIR/${APP_NAME}-${arch}"

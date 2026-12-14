@@ -86,6 +86,87 @@ public enum TextBridge {
         }
     }
 
+    @MainActor
+    public static func focusedInputScreenRect() -> CGRect {
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? 900
+
+        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+           let focusedRef {
+            let element = focusedRef as! AXUIElement
+            if let axRect = readAXRect(from: element) {
+                let appKitRect = convertAXToAppKit(axRect, primaryScreenHeight: primaryHeight)
+                if appKitRect.width >= 90 && appKitRect.height >= 20 && appKitRect.height <= 360 {
+                    return appKitRect
+                }
+                if appKitRect.width >= 140 && appKitRect.height > 360 {
+                    let insetX = min(32.0, appKitRect.width * 0.08)
+                    return CGRect(
+                        x: appKitRect.minX + insetX,
+                        y: appKitRect.minY + 18,
+                        width: max(180, appKitRect.width - insetX * 2),
+                        height: 74
+                    )
+                }
+            }
+        }
+
+        if let frontApp = NSWorkspace.shared.frontmostApplication {
+            let appElement = AXUIElementCreateApplication(frontApp.processIdentifier)
+            var winRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
+               let winRef {
+                let winElement = winRef as! AXUIElement
+                if let winAxRect = readAXRect(from: winElement) {
+                    let winRect = convertAXToAppKit(winAxRect, primaryScreenHeight: primaryHeight)
+                    let width = min(640, max(240, winRect.width * 0.62))
+                    return CGRect(
+                        x: winRect.midX - width * 0.5,
+                        y: winRect.minY + 26,
+                        width: width,
+                        height: 72
+                    )
+                }
+            }
+        }
+
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        return CGRect(
+            x: visible.midX - 260,
+            y: visible.minY + visible.height * 0.16,
+            width: 520,
+            height: 76
+        )
+    }
+
+    private static func readAXRect(from element: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posRef, let sizeRef else {
+            return nil
+        }
+
+        var point = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(posRef as! AXValue, .cgPoint, &point),
+              AXValueGetValue(sizeRef as! AXValue, .cgSize, &size),
+              size.width > 1, size.height > 1 else {
+            return nil
+        }
+        return CGRect(origin: point, size: size)
+    }
+
+    private static func convertAXToAppKit(_ axRect: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
+        let appKitY = primaryScreenHeight - axRect.origin.y - axRect.size.height
+        return CGRect(x: axRect.origin.x, y: appKitY, width: axRect.size.width, height: axRect.size.height)
+    }
+
     public static func performTransform(
         transform: @escaping (String) async -> String,
         autoSend: Bool
