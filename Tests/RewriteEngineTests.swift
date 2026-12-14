@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
@@ -30,6 +31,7 @@ enum RewriteEngineTests {
         testRightOptionTapDetector()
         testBerserkAndPersonalization()
         testSessionComboTracking()
+        testComposerRectResolver()
         testAppSettingsPersistenceAndRollover()
         print("ALL TESTS PASSED")
     }
@@ -313,6 +315,47 @@ enum RewriteEngineTests {
         // After 20s (> 15s window), combo resets to 1
         let r4 = session.resolveInput("写个脚本", requestedLevel: .sharp, now: t0.addingTimeInterval(30))
         expectEqual(r4.combo, 1, "Trigger after combo window resets to 1")
+    }
+
+    private static func testComposerRectResolver() {
+        // 1. Inner 620x48 text box inside 720x108 composer card inside 780x720 scroll area -> selects 720x108
+        let win1 = CGRect(x: 100, y: 100, width: 1200, height: 820)
+        let inner1 = CGRect(x: 340, y: 158, width: 620, height: 48)
+        let card1 = CGRect(x: 320, y: 120, width: 720, height: 108)
+        let scroll1 = CGRect(x: 300, y: 110, width: 780, height: 720)
+        expectEqual(
+            ComposerRectResolver.selectBestComposerRect(chain: [inner1, card1, scroll1], windowRect: win1),
+            card1,
+            "Should select enclosing composer card instead of inner text node or tall scroll area"
+        )
+
+        // 2. Thin 650x18 1-line text node inside 740x142 composer with image attachment -> selects 740x142
+        let thin2 = CGRect(x: 340, y: 162, width: 650, height: 18)
+        let card2 = CGRect(x: 320, y: 120, width: 740, height: 142)
+        expectEqual(
+            ComposerRectResolver.selectBestComposerRect(chain: [thin2, card2], windowRect: win1),
+            card2,
+            "Thin single-line input node should resolve up to full composer card"
+        )
+
+        // 3. Standalone 300x28 text field directly inside 800x600 window -> stays 300x28
+        let win3 = CGRect(x: 50, y: 50, width: 800, height: 600)
+        let field3 = CGRect(x: 200, y: 300, width: 300, height: 28)
+        expectEqual(
+            ComposerRectResolver.selectBestComposerRect(chain: [field3, win3], windowRect: win3),
+            field3,
+            "Standalone field should not expand to the entire window"
+        )
+
+        // 4. Overly wide 1400x120 full-window bar above 680x96 composer -> stops at 680x96
+        let win4 = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let composer4 = CGRect(x: 380, y: 30, width: 680, height: 96)
+        let wideBar4 = CGRect(x: 20, y: 20, width: 1400, height: 120)
+        expectEqual(
+            ComposerRectResolver.selectBestComposerRect(chain: [composer4, wideBar4], windowRect: win4),
+            composer4,
+            "Should stop before overly wide full-window footer bars"
+        )
     }
 
     private static func testAppSettingsPersistenceAndRollover() {

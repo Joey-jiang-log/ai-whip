@@ -50,7 +50,7 @@ bash scripts/build-macos.sh --native
 bash scripts/build-macos.sh
 
 # 运行单元测试
-swiftc -parse-as-library -framework Foundation \
+swiftc -parse-as-library -framework Foundation -framework CoreGraphics \
   Sources/Models.swift \
   Sources/RewriteEngine.swift \
   Tests/RewriteEngineTests.swift \

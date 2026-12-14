@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public enum IntensityLevel: Int, CaseIterable, Codable, Identifiable, Sendable {
@@ -530,5 +531,45 @@ public final class AppSettings: ObservableObject {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
+    }
+}
+
+public enum ComposerRectResolver {
+    public static func selectBestComposerRect(chain: [CGRect], windowRect: CGRect?) -> CGRect? {
+        guard !chain.isEmpty else { return nil }
+
+        guard let seedIndex = chain.firstIndex(where: { $0.width >= 40 && $0.height >= 12 && $0.height <= 360 }) else {
+            if let container = chain.first(where: { $0.width >= 140 && $0.height > 360 }) {
+                let insetX = min(32.0, container.width * 0.08)
+                return CGRect(
+                    x: container.minX + insetX,
+                    y: container.minY + 18,
+                    width: max(180, container.width - insetX * 2),
+                    height: 88
+                )
+            }
+            return nil
+        }
+
+        var best = chain[seedIndex]
+        for candidate in chain.dropFirst(seedIndex + 1) {
+            if candidate.height > 290 {
+                break
+            }
+            if let win = windowRect, candidate.height > win.height * 0.42 {
+                break
+            }
+            let maxAllowedWidth = windowRect.map { max(1080, $0.width * 0.96) } ?? 1200
+            if candidate.width > maxAllowedWidth {
+                break
+            }
+            if candidate.insetBy(dx: -6, dy: -6).contains(best),
+               candidate.width <= best.width * 1.48 + 140,
+               candidate.width >= best.width,
+               candidate.height >= best.height {
+                best = candidate
+            }
+        }
+        return best
     }
 }

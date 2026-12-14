@@ -409,7 +409,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         case .replacedInPlace(let isEmptySeed, let sent):
             settings.recordTrigger(combo: comboCount)
-            fireFeedbackVFX(around: inputRect, level: targetLevel, combo: comboCount)
+            let finalRect: CGRect
+            if !sent {
+                try? await Task.sleep(nanoseconds: 45_000_000)
+                finalRect = TextBridge.focusedInputScreenRect()
+            } else {
+                finalRect = inputRect
+            }
+            fireFeedbackVFX(around: finalRect, level: targetLevel, combo: comboCount)
             dynamicIsland?.pulse(
                 deltaMinutes: 2,
                 totalMinutes: settings.savedMinutesToday,

@@ -124,7 +124,7 @@ public final class ImpactOverlay {
         let isBrutal = (intensity == .brutal)
 
         // 1. Molten border flash around the input box
-        let cornerRadius = min(14, max(8, localTarget.height * 0.18))
+        let cornerRadius = min(22, max(12, localTarget.height * 0.22))
         let borderPath = CGPath(
             roundedRect: localTarget,
             cornerWidth: cornerRadius,

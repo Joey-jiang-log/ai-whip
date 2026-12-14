@@ -88,49 +88,54 @@ public enum TextBridge {
 
     @MainActor
     public static func focusedInputScreenRect() -> CGRect {
-        let systemWide = AXUIElementCreateSystemWide()
-        var focusedRef: CFTypeRef?
         let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
             ?? NSScreen.main?.frame.height
             ?? 900
 
-        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-           let focusedRef {
-            let element = focusedRef as! AXUIElement
-            if let axRect = readAXRect(from: element) {
-                let appKitRect = convertAXToAppKit(axRect, primaryScreenHeight: primaryHeight)
-                if appKitRect.width >= 90 && appKitRect.height >= 20 && appKitRect.height <= 360 {
-                    return appKitRect
-                }
-                if appKitRect.width >= 140 && appKitRect.height > 360 {
-                    let insetX = min(32.0, appKitRect.width * 0.08)
-                    return CGRect(
-                        x: appKitRect.minX + insetX,
-                        y: appKitRect.minY + 18,
-                        width: max(180, appKitRect.width - insetX * 2),
-                        height: 74
-                    )
-                }
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let appElement = frontApp.map { AXUIElementCreateApplication($0.processIdentifier) }
+        var windowRect: CGRect?
+
+        if let appElement {
+            var winRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
+               let winRef,
+               let winAxRect = readAXRect(from: winRef as! AXUIElement) {
+                windowRect = convertAXToAppKit(winAxRect, primaryScreenHeight: primaryHeight)
             }
         }
 
-        if let frontApp = NSWorkspace.shared.frontmostApplication {
-            let appElement = AXUIElementCreateApplication(frontApp.processIdentifier)
-            var winRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
-               let winRef {
-                let winElement = winRef as! AXUIElement
-                if let winAxRect = readAXRect(from: winElement) {
-                    let winRect = convertAXToAppKit(winAxRect, primaryScreenHeight: primaryHeight)
-                    let width = min(640, max(240, winRect.width * 0.62))
-                    return CGRect(
-                        x: winRect.midX - width * 0.5,
-                        y: winRect.minY + 26,
-                        width: width,
-                        height: 72
-                    )
+        if let focusedElement = resolveFocusedAXElement(appElement: appElement) {
+            var chain: [CGRect] = []
+            var cursor: AXUIElement? = focusedElement
+
+            for _ in 0..<7 {
+                guard let current = cursor else { break }
+                if let axRect = readAXRect(from: current) {
+                    chain.append(convertAXToAppKit(axRect, primaryScreenHeight: primaryHeight))
+                }
+                var parentRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parentRef) == .success,
+                   let parentRef {
+                    cursor = (parentRef as! AXUIElement)
+                } else {
+                    cursor = nil
                 }
             }
+
+            if let resolved = ComposerRectResolver.selectBestComposerRect(chain: chain, windowRect: windowRect) {
+                return resolved
+            }
+        }
+
+        if let winRect = windowRect {
+            let width = min(720, max(280, winRect.width * 0.68))
+            return CGRect(
+                x: winRect.midX - width * 0.5,
+                y: winRect.minY + 22,
+                width: width,
+                height: 96
+            )
         }
 
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
@@ -141,6 +146,33 @@ public enum TextBridge {
             width: 520,
             height: 76
         )
+    }
+
+    private static func resolveFocusedAXElement(appElement: AXUIElement?) -> AXUIElement? {
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+           let focusedRef {
+            return (focusedRef as! AXUIElement)
+        }
+
+        if let appElement {
+            var appFocusedRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &appFocusedRef) == .success,
+               let appFocusedRef {
+                return (appFocusedRef as! AXUIElement)
+            }
+
+            // Wake up lazy Accessibility trees in Electron / Chromium apps if not yet exposed.
+            AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            var manualFocusedRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &manualFocusedRef) == .success,
+               let manualFocusedRef {
+                return (manualFocusedRef as! AXUIElement)
+            }
+        }
+
+        return nil
     }
 
     private static func readAXRect(from element: AXUIElement) -> CGRect? {
