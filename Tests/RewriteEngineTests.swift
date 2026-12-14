@@ -1,0 +1,220 @@
+import Foundation
+
+private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
+    if !condition() {
+        fputs("TEST FAILED: \(message)\n", stderr)
+        exit(1)
+    }
+}
+
+private func expectEqual<T: Equatable>(_ actual: T, _ expected: T, _ message: String) {
+    if actual != expected {
+        fputs("TEST FAILED: \(message)\n  actual:   \(actual)\n  expected: \(expected)\n", stderr)
+        exit(1)
+    }
+}
+
+@main
+enum RewriteEngineTests {
+    static func main() {
+        testLanguageDetection()
+        testPolitenessStripping()
+        testCodeBlockAndCommandPreservation()
+        testIntentClassification()
+        testAllLevelsAndEmptySeed()
+        testRewriteSessionAntiDoubleWrap()
+        testShortCommandNaturalDiversity()
+        testCrossPromptSessionDiversity()
+        testNormalPromptDiversityAndAntiSlop()
+        testDoublePunctuationHygiene()
+        testAppSettingsPersistenceAndRollover()
+        print("ALL TESTS PASSED")
+    }
+
+    private static func testLanguageDetection() {
+        expectEqual(RewriteEngine.detectLanguage("麻烦帮我看下这个报错"), .zh, "Pure Chinese should detect .zh")
+        expectEqual(RewriteEngine.detectLanguage("Could you please fix this bug"), .en, "Pure English should detect .en")
+        expectEqual(RewriteEngine.detectLanguage("帮我查一下 AuthService.refreshToken() 报错"), .zh, "Mixed Chinese + code symbol should detect .zh")
+    }
+
+    private static func testPolitenessStripping() {
+        let zhCleaned = RewriteEngine.stripPoliteness("请问一下，麻烦你帮我看看这个接口为什么报错，谢谢啦！", language: .zh)
+        expect(!zhCleaned.contains("请问"), "Should strip 请问")
+        expect(!zhCleaned.contains("麻烦"), "Should strip 麻烦")
+        expect(!zhCleaned.contains("谢谢"), "Should strip 谢谢")
+        expect(zhCleaned.contains("看看这个接口为什么报错"), "Should keep core intent: \(zhCleaned)")
+
+        let enCleaned = RewriteEngine.stripPoliteness("Could you please help me fix this login bug, thanks in advance!", language: .en)
+        expectEqual(enCleaned, "fix this login bug", "Should strip English politeness cleanly")
+
+        let onlyPolite = RewriteEngine.stripPoliteness("谢谢", language: .zh)
+        expectEqual(onlyPolite, "谢谢", "Should fall back to original when stripping empties the text")
+    }
+
+    private static func testCodeBlockAndCommandPreservation() {
+        let codeBlock = """
+        ```ts
+        const a = 1;
+        console.log(a);
+        ```
+        """
+        let raw = "/fix 麻烦帮我改下这段报错\n\n\(codeBlock)"
+        let rewritten = RewriteEngine.rewrite(raw: raw, level: .sharp, customSuffix: "", variantIndex: 0)
+
+        expect(rewritten.hasPrefix("/fix "), "Leading slash command must be preserved at start: \(rewritten)")
+        expect(rewritten.contains(codeBlock), "Fenced code block must remain completely intact")
+        expect(!rewritten.contains("麻烦帮我"), "Polite prefix should be stripped from body")
+    }
+
+    private static func testIntentClassification() {
+        expectEqual(RewriteEngine.detectIntent("", hasCodeBlocks: false), .empty, "Empty body without code is .empty")
+        expectEqual(RewriteEngine.detectIntent("这个接口还是报错 500", hasCodeBlocks: false), .bugfix, "Error keywords map to .bugfix")
+        expectEqual(RewriteEngine.detectIntent("别废话简短总结一下", hasCodeBlocks: false), .speed, "Speed keywords map to .speed")
+        expectEqual(RewriteEngine.detectIntent("帮我重构一下这个函数", hasCodeBlocks: false), .coding, "Coding keywords map to .coding")
+        expectEqual(RewriteEngine.detectIntent("分析这段逻辑", hasCodeBlocks: true), .coding, "Presence of code blocks maps to .coding")
+        expectEqual(RewriteEngine.detectIntent("给我想三个方案", hasCodeBlocks: false), .general, "Other requests map to .general")
+    }
+
+    private static func testAllLevelsAndEmptySeed() {
+        var zhOutputs = Set<String>()
+        var enOutputs = Set<String>()
+        var emptyOutputs = Set<String>()
+
+        for level in IntensityLevel.allCases {
+            let zh = RewriteEngine.rewrite(raw: "帮我优化这段代码", level: level, variantIndex: 0)
+            let en = RewriteEngine.rewrite(raw: "Please optimize this query", level: level, variantIndex: 0)
+            let empty = RewriteEngine.rewrite(raw: "   ", level: level, variantIndex: 0)
+
+            expect(!zh.isEmpty && zh.contains("优化这段代码"), "ZH rewrite must contain core for \(level)")
+            expect(!en.isEmpty && en.contains("optimize this query"), "EN rewrite must contain core for \(level)")
+            expect(!empty.isEmpty, "Empty seed rewrite must produce standalone prompt for \(level)")
+
+            zhOutputs.insert(zh)
+            enOutputs.insert(en)
+            emptyOutputs.insert(empty)
+        }
+
+        expectEqual(zhOutputs.count, IntensityLevel.allCases.count, "All 4 levels should produce distinct Chinese outputs")
+        expectEqual(enOutputs.count, IntensityLevel.allCases.count, "All 4 levels should produce distinct English outputs")
+        expectEqual(emptyOutputs.count, IntensityLevel.allCases.count, "All 4 levels should produce distinct empty-seed outputs")
+    }
+
+    private static func testRewriteSessionAntiDoubleWrap() {
+        let session = RewriteSession(ttlSeconds: 600)
+        let original = "麻烦帮我看下这个报错"
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+        let first = session.resolveInput(original, requestedLevel: .sharp, now: t0)
+        expectEqual(first.isReroll, false, "First call is not a reroll")
+        expectEqual(first.sourceText, original, "First sourceText matches input")
+        let out1 = RewriteEngine.rewrite(raw: first.sourceText, level: .sharp, variantIndex: first.variantIndex)
+        session.record(original: first.sourceText, rewritten: out1, level: .sharp, now: t0)
+
+        // User presses hotkey again on the already rewritten text inside the input box.
+        let second = session.resolveInput(out1, requestedLevel: .sharp, now: t0.addingTimeInterval(5))
+        expectEqual(second.isReroll, true, "Second call with previous output must be recognized as reroll")
+        expectEqual(second.sourceText, original, "Reroll must use original text rather than double-wrapping")
+        expect(second.variantIndex > first.variantIndex, "Variant index must advance")
+        let out2 = RewriteEngine.rewrite(raw: second.sourceText, level: .sharp, variantIndex: second.variantIndex)
+        expect(out1 != out2, "Reroll should pick a different phrasing")
+        session.record(original: second.sourceText, rewritten: out2, level: .sharp, now: t0.addingTimeInterval(5))
+
+        // User types a completely new prompt.
+        let brandNew = "帮我写一个二分查找"
+        let third = session.resolveInput(brandNew, requestedLevel: .furious, now: t0.addingTimeInterval(10))
+        expectEqual(third.isReroll, false, "New input resets session")
+        expectEqual(third.sourceText, brandNew, "New input becomes sourceText")
+    }
+
+    private static func testShortCommandNaturalDiversity() {
+        var unique = Set<String>()
+        for i in 0..<10 {
+            let out = RewriteEngine.rewrite(raw: "继续干", level: .sharp, variantIndex: i)
+            expect(out.contains("继续干"), "Short command must include core: \(out)")
+            expect(!out.contains("：继续干"), "Short command must not use stiff colon sandwich: \(out)")
+            expect(!out.contains(": 继续干"), "Short command must not use colon sandwich: \(out)")
+            expect(!out.contains("。。") && !out.contains("！。"), "No double punctuation: \(out)")
+            unique.insert(out)
+        }
+        expect(unique.count >= 8, "Expected at least 8 unique outputs for '继续干', got \(unique.count)")
+    }
+
+    private static func testCrossPromptSessionDiversity() {
+        let session = RewriteSession(ttlSeconds: 600, initialSeed: 42)
+        let prompts = ["继续干", "继续干", "继续干", "修下报错", "修下报错", "快点总结"]
+        var outputs: [String] = []
+        var indices = Set<Int>()
+
+        for (step, p) in prompts.enumerated() {
+            let t = Date(timeIntervalSince1970: 2_000_000 + Double(step * 20))
+            let resolved = session.resolveInput(p, requestedLevel: .sharp, now: t)
+            let rewritten = RewriteEngine.rewrite(raw: resolved.sourceText, level: .sharp, variantIndex: resolved.variantIndex)
+            session.record(original: resolved.sourceText, rewritten: rewritten, level: .sharp, now: t)
+            outputs.append(rewritten)
+            indices.insert(resolved.variantIndex)
+        }
+
+        expect(indices.count == prompts.count, "Session must advance variantIndex on every new trigger: \(indices)")
+        expect(Set(outputs).count == prompts.count, "Repeated prompts in separate turns must not repeat exact phrasing")
+    }
+
+    private static func testNormalPromptDiversityAndAntiSlop() {
+        var unique = Set<String>()
+        for i in 0..<12 {
+            let out = RewriteEngine.rewrite(raw: "麻烦帮我看下这个报错", level: .sharp, variantIndex: i)
+            expect(!out.contains("：看下这个报错。"), "Must avoid stiff colon-sandwich template: \(out)")
+            expect(!out.contains("AI八股文"), "Must avoid stiff AI buzzwords: \(out)")
+            expect(!out.contains("硬核结果"), "Must avoid stiff AI buzzwords: \(out)")
+            unique.insert(out)
+        }
+        expect(unique.count >= 10, "Expected at least 10 unique outputs out of 12, got \(unique.count)")
+    }
+
+    private static func testDoublePunctuationHygiene() {
+        let samples = ["帮我改一下这个接口。", "赶紧修好！", "为什么还是不行？", "Fix this query!"]
+        for sample in samples {
+            for level in IntensityLevel.allCases {
+                for i in 0..<6 {
+                    let out = RewriteEngine.rewrite(raw: sample, level: level, variantIndex: i)
+                    expect(!out.contains("。。"), "No double period in: \(out)")
+                    expect(!out.contains("！。"), "No bang-period in: \(out)")
+                    expect(!out.contains("？。"), "No question-period in: \(out)")
+                    expect(!out.contains("!!"), "No double exclamation in: \(out)")
+                }
+            }
+        }
+    }
+
+    private static func testAppSettingsPersistenceAndRollover() {
+        let suiteName = "com.aiwhip.tests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            expect(false, "Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var now = Date(timeIntervalSince1970: 1_700_000_000) // 2023-11-14 UTC
+        let settings = AppSettings(defaults: defaults, dateProvider: { now })
+        expectEqual(settings.level, .sharp, "Default level should be .sharp")
+        expectEqual(settings.autoSend, false, "Default autoSend should be false")
+        expectEqual(settings.todayCount, 0, "Initial todayCount should be 0")
+
+        settings.level = .furious
+        settings.autoSend = true
+        settings.hotkeyPreset = .ctrlOptM
+        settings.incrementCount()
+        settings.incrementCount()
+
+        let reloadedSameDay = AppSettings(defaults: defaults, dateProvider: { now })
+        expectEqual(reloadedSameDay.level, .furious, "Level should persist")
+        expectEqual(reloadedSameDay.autoSend, true, "autoSend should persist")
+        expectEqual(reloadedSameDay.hotkeyPreset, .ctrlOptM, "hotkeyPreset should persist")
+        expectEqual(reloadedSameDay.todayCount, 2, "todayCount should persist on same day")
+        expectEqual(reloadedSameDay.totalCount, 2, "totalCount should persist")
+
+        now = now.addingTimeInterval(86_400 * 2)
+        let nextDay = AppSettings(defaults: defaults, dateProvider: { now })
+        expectEqual(nextDay.todayCount, 0, "todayCount should reset on a new day")
+        expectEqual(nextDay.totalCount, 2, "totalCount should remain intact")
+    }
+}
