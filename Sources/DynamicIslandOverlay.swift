@@ -1,5 +1,16 @@
 import AppKit
+import CoreGraphics
 import SwiftUI
+
+private final class NotchPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    // Prevent macOS from pushing the top-docked Dynamic Island downward out of the menu-bar/notch area.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
 
 @MainActor
 final class DynamicIslandModel: ObservableObject {
@@ -145,13 +156,13 @@ public final class DynamicIslandOverlay {
             return existing
         }
 
-        let created = NSPanel(
+        let created = NotchPanel(
             contentRect: NSRect(x: 0, y: 0, width: 390, height: 120),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
-        created.level = .statusBar
+        created.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
         created.isOpaque = false
         created.backgroundColor = .clear
         // Disable AppKit rectangular window shadow to eliminate dark/gray corner artifacts.
@@ -161,6 +172,7 @@ public final class DynamicIslandOverlay {
         created.collectionBehavior = [
             .canJoinAllSpaces,
             .fullScreenAuxiliary,
+            .stationary,
             .ignoresCycle
         ]
 
@@ -191,7 +203,7 @@ public final class DynamicIslandOverlay {
         return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
     }
 
-    private func islandSize(hasNotch: Bool) -> NSSize {
+    private func islandSize(hasNotch: Bool, notchHeight: CGFloat) -> NSSize {
         if model.isPulsing {
             return NSSize(width: 356, height: hasNotch ? 82 : 68)
         }
@@ -199,7 +211,8 @@ public final class DynamicIslandOverlay {
             return NSSize(width: 356, height: hasNotch ? 96 : 80)
         }
         if hasNotch {
-            return NSSize(width: 348, height: 34)
+            let alignedHeight = max(34, min(40, notchHeight))
+            return NSSize(width: 348, height: alignedHeight)
         }
         return NSSize(width: 244, height: 30)
     }
@@ -208,12 +221,13 @@ public final class DynamicIslandOverlay {
         guard let panel else { return }
         guard let screen = targetScreen() else { return }
 
-        let hasNotch = screen.safeAreaInsets.top > 0
+        let notchHeight = screen.safeAreaInsets.top
+        let hasNotch = notchHeight > 0
         if model.hasNotch != hasNotch {
             model.hasNotch = hasNotch
         }
 
-        let coreSize = islandSize(hasNotch: hasNotch)
+        let coreSize = islandSize(hasNotch: hasNotch, notchHeight: notchHeight)
         let panelWidth = coreSize.width + Self.shadowMarginX * 2
         let panelHeight = coreSize.height + Self.shadowMarginBottom
 

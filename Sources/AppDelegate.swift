@@ -117,6 +117,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
+    func windowDidMiniaturize(_ notification: Notification) {
+        if settings.dynamicIslandEnabled {
+            dynamicIsland?.show()
+        }
+    }
+
+    func applicationDidHide(_ notification: Notification) {
+        if settings.dynamicIslandEnabled {
+            dynamicIsland?.show()
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
         dynamicIsland?.hide()
