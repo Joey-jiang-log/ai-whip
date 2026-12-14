@@ -68,59 +68,148 @@ public struct HotkeyModifiers: OptionSet, Equatable, Codable, Sendable {
 }
 
 public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable {
+    case rightOption
+    case optReturn
+    case ctrlReturn
     case ctrlOptReturn
-    case ctrlOptM
-    case optShiftReturn
-    case ctrlShiftR
 
     public var id: String { rawValue }
 
+    public var usesSingleKeyTap: Bool {
+        self == .rightOption
+    }
+
     public var displayLabel: String {
         switch self {
+        case .rightOption: return "右⌥"
+        case .optReturn: return "⌥↩"
+        case .ctrlReturn: return "⌃↩"
         case .ctrlOptReturn: return "⌃⌥↩"
-        case .ctrlOptM: return "⌃⌥M"
-        case .optShiftReturn: return "⌥⇧↩"
-        case .ctrlShiftR: return "⌃⇧R"
         }
     }
 
     public var escalateDisplayLabel: String {
         switch self {
+        case .rightOption: return "⇧右⌥"
+        case .optReturn: return "⌥⇧↩"
+        case .ctrlReturn: return "⌃⇧↩"
         case .ctrlOptReturn: return "⌃⌥⇧↩"
-        case .ctrlOptM: return "⌃⌥⇧M"
-        case .optShiftReturn: return "⌃⌥⇧↩"
-        case .ctrlShiftR: return "⌃⌥⇧R"
         }
     }
 
     public var pickerTitle: String {
-        "\(displayLabel)（升级火力 \(escalateDisplayLabel)）"
+        switch self {
+        case .rightOption: return "单按 右⌥（升级 ⇧右⌥）"
+        case .optReturn: return "⌥↩（升级 ⌥⇧↩）"
+        case .ctrlReturn: return "⌃↩（升级 ⌃⇧↩）"
+        case .ctrlOptReturn: return "⌃⌥↩（升级 ⌃⌥⇧↩）"
+        }
     }
 
     public var keyCode: UInt32 {
         switch self {
-        case .ctrlOptReturn, .optShiftReturn:
+        case .rightOption:
+            return 61 // kVK_RightOption
+        case .optReturn, .ctrlReturn, .ctrlOptReturn:
             return 36 // kVK_Return
-        case .ctrlOptM:
-            return 46 // kVK_ANSI_M
-        case .ctrlShiftR:
-            return 15 // kVK_ANSI_R
         }
     }
 
     public var primaryModifiers: HotkeyModifiers {
         switch self {
-        case .ctrlOptReturn, .ctrlOptM:
+        case .rightOption:
+            return []
+        case .optReturn:
+            return [.option]
+        case .ctrlReturn:
+            return [.control]
+        case .ctrlOptReturn:
             return [.control, .option]
-        case .optShiftReturn:
-            return [.option, .shift]
-        case .ctrlShiftR:
-            return [.control, .shift]
         }
     }
 
     public var escalateModifiers: HotkeyModifiers {
-        [.control, .option, .shift]
+        switch self {
+        case .rightOption:
+            return [.shift]
+        case .optReturn:
+            return [.option, .shift]
+        case .ctrlReturn:
+            return [.control, .shift]
+        case .ctrlOptReturn:
+            return [.control, .option, .shift]
+        }
+    }
+}
+
+public enum TapTriggerAction: Equatable, Sendable {
+    case none
+    case primary
+    case escalate
+}
+
+public struct RightOptionTapDetector: Sendable {
+    public static let rightOptionKeyCode: UInt16 = 61
+    public static let maxTapDuration: TimeInterval = 0.45
+
+    private var isDown: Bool = false
+    private var downTime: TimeInterval = 0
+    private var otherKeyPressed: Bool = false
+    private var shiftSeen: Bool = false
+    private var disallowedModifiersSeen: Bool = false
+
+    public init() {}
+
+    public mutating func handleFlagsChanged(
+        keyCode: UInt16,
+        optionPressed: Bool,
+        shiftPressed: Bool,
+        controlPressed: Bool,
+        commandPressed: Bool,
+        now: TimeInterval
+    ) -> TapTriggerAction {
+        if keyCode == Self.rightOptionKeyCode {
+            if optionPressed {
+                isDown = true
+                downTime = now
+                otherKeyPressed = false
+                shiftSeen = shiftPressed
+                disallowedModifiersSeen = controlPressed || commandPressed
+                return .none
+            } else if isDown {
+                let elapsed = now - downTime
+                let shouldEscalate = shiftSeen || shiftPressed
+                let valid = !otherKeyPressed && !disallowedModifiersSeen && elapsed >= 0 && elapsed <= Self.maxTapDuration
+                reset()
+                guard valid else { return .none }
+                return shouldEscalate ? .escalate : .primary
+            }
+            return .none
+        }
+
+        if isDown {
+            if shiftPressed {
+                shiftSeen = true
+            }
+            if controlPressed || commandPressed {
+                disallowedModifiersSeen = true
+            }
+        }
+        return .none
+    }
+
+    public mutating func handleNonModifierKeyDown() {
+        if isDown {
+            otherKeyPressed = true
+        }
+    }
+
+    public mutating func reset() {
+        isDown = false
+        downTime = 0
+        otherKeyPressed = false
+        shiftSeen = false
+        disallowedModifiersSeen = false
     }
 }
 
@@ -207,7 +296,7 @@ public final class AppSettings: ObservableObject {
            let preset = HotkeyPreset(rawValue: rawPreset) {
             self.hotkeyPreset = preset
         } else {
-            self.hotkeyPreset = .ctrlOptReturn
+            self.hotkeyPreset = .rightOption
         }
 
         self.autoSend = defaults.bool(forKey: Keys.autoSend)

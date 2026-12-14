@@ -253,9 +253,13 @@ public struct PopoverView: View {
                 .controlSize(.small)
             }
 
-            Text("按 \(settings.hotkeyPreset.displayLabel) 原地转译（连按换一句）；按 \(settings.hotkeyPreset.escalateDisplayLabel) 升级一档重译。")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+            Text(
+                settings.hotkeyPreset.usesSingleKeyTap
+                    ? "单按 右⌥（1键）原地转译，连按换一句；按 ⇧右⌥（2键）升级火力重译。"
+                    : "按 \(settings.hotkeyPreset.displayLabel) 原地转译（连按换一句）；按 \(settings.hotkeyPreset.escalateDisplayLabel) 升级一档重译。"
+            )
+            .font(.system(size: 10.5))
+            .foregroundStyle(.secondary)
 
             Toggle(isOn: $settings.autoSend) {
                 Text("转译后自动回车发送")

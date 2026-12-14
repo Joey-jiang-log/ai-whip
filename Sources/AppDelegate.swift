@@ -139,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         hotkeyManager.register(preset: settings.hotkeyPreset)
+        hotkeyManager.ensureActive()
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -234,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if trusted {
+            hotkeyManager.ensureActive()
             permissionTimer?.invalidate()
             permissionTimer = nil
             if !previouslyTrusted || showFeedback {

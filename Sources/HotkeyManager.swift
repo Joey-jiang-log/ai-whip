@@ -1,4 +1,5 @@
 import Carbon
+import CoreGraphics
 import Foundation
 
 public final class HotkeyManager {
@@ -10,12 +11,15 @@ public final class HotkeyManager {
     private var primaryHotKeyRef: EventHotKeyRef?
     private var escalateHotKeyRef: EventHotKeyRef?
 
+    private var eventTap: CFMachPort?
+    private var eventTapRunLoopSource: CFRunLoopSource?
+    private var detector = RightOptionTapDetector()
+    private var currentPreset: HotkeyPreset = .rightOption
+
     public var onPrimaryTrigger: (() -> Void)?
     public var onEscalateTrigger: (() -> Void)?
 
-    public init() {
-        installHandlerIfNeeded()
-    }
+    public init() {}
 
     deinit {
         unregisterAll()
@@ -26,9 +30,37 @@ public final class HotkeyManager {
     }
 
     public func register(preset: HotkeyPreset) {
-        installHandlerIfNeeded()
+        currentPreset = preset
         unregisterAll()
 
+        if preset.usesSingleKeyTap {
+            installEventTapIfNeeded()
+        } else {
+            installCarbonHandlerIfNeeded()
+            registerCarbonPreset(preset)
+        }
+    }
+
+    public func ensureActive() {
+        if currentPreset.usesSingleKeyTap && eventTap == nil {
+            installEventTapIfNeeded()
+        }
+    }
+
+    public func unregisterAll() {
+        if let ref = primaryHotKeyRef {
+            UnregisterEventHotKey(ref)
+            primaryHotKeyRef = nil
+        }
+        if let ref = escalateHotKeyRef {
+            UnregisterEventHotKey(ref)
+            escalateHotKeyRef = nil
+        }
+        removeEventTap()
+        detector.reset()
+    }
+
+    private func registerCarbonPreset(_ preset: HotkeyPreset) {
         let keyCode = preset.keyCode
         let primaryMods = carbonModifiers(from: preset.primaryModifiers)
         let escalateMods = carbonModifiers(from: preset.escalateModifiers)
@@ -54,18 +86,89 @@ public final class HotkeyManager {
         )
     }
 
-    public func unregisterAll() {
-        if let ref = primaryHotKeyRef {
-            UnregisterEventHotKey(ref)
-            primaryHotKeyRef = nil
+    private func installEventTapIfNeeded() {
+        guard eventTap == nil else { return }
+
+        let mask = CGEventMask(1 << CGEventType.flagsChanged.rawValue)
+            | CGEventMask(1 << CGEventType.keyDown.rawValue)
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+
+        let callback: CGEventTapCallBack = { _, type, event, userInfo -> Unmanaged<CGEvent>? in
+            guard let userInfo else { return Unmanaged.passUnretained(event) }
+            let manager = Unmanaged<HotkeyManager>.fromOpaque(userInfo).takeUnretainedValue()
+
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap = manager.eventTap {
+                    CGEvent.tapEnable(tap: tap, enable: true)
+                }
+                return Unmanaged.passUnretained(event)
+            }
+
+            if type == .keyDown {
+                manager.detector.handleNonModifierKeyDown()
+                return Unmanaged.passUnretained(event)
+            }
+
+            if type == .flagsChanged {
+                let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+                let flags = event.flags
+                let action = manager.detector.handleFlagsChanged(
+                    keyCode: keyCode,
+                    optionPressed: flags.contains(.maskAlternate),
+                    shiftPressed: flags.contains(.maskShift),
+                    controlPressed: flags.contains(.maskControl),
+                    commandPressed: flags.contains(.maskCommand),
+                    now: CFAbsoluteTimeGetCurrent()
+                )
+
+                switch action {
+                case .primary:
+                    DispatchQueue.main.async {
+                        manager.onPrimaryTrigger?()
+                    }
+                case .escalate:
+                    DispatchQueue.main.async {
+                        manager.onEscalateTrigger?()
+                    }
+                case .none:
+                    break
+                }
+            }
+
+            return Unmanaged.passUnretained(event)
         }
-        if let ref = escalateHotKeyRef {
-            UnregisterEventHotKey(ref)
-            escalateHotKeyRef = nil
+
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: selfPtr
+        ) else {
+            return
+        }
+
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+
+        eventTap = tap
+        eventTapRunLoopSource = source
+    }
+
+    private func removeEventTap() {
+        if let source = eventTapRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            eventTapRunLoopSource = nil
+        }
+        if let tap = eventTap {
+            CFMachPortInvalidate(tap)
+            eventTap = nil
         }
     }
 
-    private func installHandlerIfNeeded() {
+    private func installCarbonHandlerIfNeeded() {
         guard eventHandlerRef == nil else { return }
 
         var eventSpec = EventTypeSpec(

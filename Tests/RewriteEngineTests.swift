@@ -27,6 +27,7 @@ enum RewriteEngineTests {
         testCrossPromptSessionDiversity()
         testNormalPromptDiversityAndAntiSlop()
         testDoublePunctuationHygiene()
+        testRightOptionTapDetector()
         testAppSettingsPersistenceAndRollover()
         print("ALL TESTS PASSED")
     }
@@ -185,6 +186,67 @@ enum RewriteEngineTests {
         }
     }
 
+    private static func testRightOptionTapDetector() {
+        var detector = RightOptionTapDetector()
+
+        // 1. Clean quick Right Option tap -> .primary
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 61, optionPressed: true, shiftPressed: false, controlPressed: false, commandPressed: false, now: 10.0),
+            .none,
+            "Down event must return .none"
+        )
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 61, optionPressed: false, shiftPressed: false, controlPressed: false, commandPressed: false, now: 10.12),
+            .primary,
+            "Quick release of Right Option must trigger .primary"
+        )
+
+        // 2. Shift held + Right Option tap -> .escalate
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 61, optionPressed: true, shiftPressed: true, controlPressed: false, commandPressed: false, now: 20.0),
+            .none,
+            "Shift+RightOption down returns .none"
+        )
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 61, optionPressed: false, shiftPressed: true, controlPressed: false, commandPressed: false, now: 20.15),
+            .escalate,
+            "Shift+RightOption release must trigger .escalate"
+        )
+
+        // 3. Right Option + another key pressed -> .none (normal shortcut usage)
+        _ = detector.handleFlagsChanged(keyCode: 61, optionPressed: true, shiftPressed: false, controlPressed: false, commandPressed: false, now: 30.0)
+        detector.handleNonModifierKeyDown()
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 61, optionPressed: false, shiftPressed: false, controlPressed: false, commandPressed: false, now: 30.10),
+            .none,
+            "Combo with non-modifier key must cancel tap"
+        )
+
+        // 4. Held too long (> 0.45s) -> .none
+        _ = detector.handleFlagsChanged(keyCode: 61, optionPressed: true, shiftPressed: false, controlPressed: false, commandPressed: false, now: 40.0)
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 61, optionPressed: false, shiftPressed: false, controlPressed: false, commandPressed: false, now: 40.65),
+            .none,
+            "Long hold (>0.45s) must not trigger tap"
+        )
+
+        // 5. Left Option (keyCode 58) -> .none
+        _ = detector.handleFlagsChanged(keyCode: 58, optionPressed: true, shiftPressed: false, controlPressed: false, commandPressed: false, now: 50.0)
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 58, optionPressed: false, shiftPressed: false, controlPressed: false, commandPressed: false, now: 50.10),
+            .none,
+            "Left Option must not trigger Right Option tap"
+        )
+
+        // 6. Command + Right Option -> .none
+        _ = detector.handleFlagsChanged(keyCode: 61, optionPressed: true, shiftPressed: false, controlPressed: false, commandPressed: true, now: 60.0)
+        expectEqual(
+            detector.handleFlagsChanged(keyCode: 61, optionPressed: false, shiftPressed: false, controlPressed: false, commandPressed: true, now: 60.10),
+            .none,
+            "Command+RightOption must not trigger"
+        )
+    }
+
     private static func testAppSettingsPersistenceAndRollover() {
         let suiteName = "com.aiwhip.tests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
@@ -196,19 +258,20 @@ enum RewriteEngineTests {
         var now = Date(timeIntervalSince1970: 1_700_000_000) // 2023-11-14 UTC
         let settings = AppSettings(defaults: defaults, dateProvider: { now })
         expectEqual(settings.level, .sharp, "Default level should be .sharp")
+        expectEqual(settings.hotkeyPreset, .rightOption, "Default hotkeyPreset should be .rightOption")
         expectEqual(settings.autoSend, false, "Default autoSend should be false")
         expectEqual(settings.todayCount, 0, "Initial todayCount should be 0")
 
         settings.level = .furious
         settings.autoSend = true
-        settings.hotkeyPreset = .ctrlOptM
+        settings.hotkeyPreset = .optReturn
         settings.incrementCount()
         settings.incrementCount()
 
         let reloadedSameDay = AppSettings(defaults: defaults, dateProvider: { now })
         expectEqual(reloadedSameDay.level, .furious, "Level should persist")
         expectEqual(reloadedSameDay.autoSend, true, "autoSend should persist")
-        expectEqual(reloadedSameDay.hotkeyPreset, .ctrlOptM, "hotkeyPreset should persist")
+        expectEqual(reloadedSameDay.hotkeyPreset, .optReturn, "hotkeyPreset should persist")
         expectEqual(reloadedSameDay.todayCount, 2, "todayCount should persist on same day")
         expectEqual(reloadedSameDay.totalCount, 2, "totalCount should persist")
 
