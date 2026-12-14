@@ -7,7 +7,7 @@ import SwiftUI
 enum AiWhipApp {
     static func main() {
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
         let delegate = AppDelegate()
         app.delegate = delegate
         withExtendedLifetime(delegate) {
@@ -17,7 +17,7 @@ enum AiWhipApp {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let showPanelNotification = Notification.Name("com.aiwhip.desktop.showPanel")
 
     private let settings = AppSettings()
@@ -28,8 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let soundFX = SoundFX()
 
     private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
-    private var floatingPanel: NSPanel?
+    private var mainWindow: NSWindow?
     private var controller: AppController?
     private var permissionTimer: Timer?
     private var distributedObserver: NSObjectProtocol?
@@ -74,24 +73,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.showFloatingPanel()
+                self?.showMainWindow()
             }
         }
 
-        setupStatusItem(controller: controller)
+        setupMainMenu()
+        setupStatusItem()
         setupHotkeys()
+        showMainWindow()
 
         if !trusted {
             startPermissionPollingIfNeeded()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.openPopoverOrFallback()
-            }
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showFloatingPanel()
+        showMainWindow()
         return true
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -116,23 +119,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    private func setupStatusItem(controller: AppController) {
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // App menu
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "打开主面板", action: #selector(menuShowWindow), keyEquivalent: "o")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "隐藏 催AI", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "退出 催AI", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+
+        // Edit menu (enables native Cmd+C/V/X/A/Z inside SwiftUI TextFields and TextEditors)
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+
+        // Window menu
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "收起窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenuItem.submenu = windowMenu
+
+        NSApplication.shared.mainMenu = mainMenu
+    }
+
+    private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.image = Self.makeMenuBarIcon()
             button.image?.isTemplate = true
             button.toolTip = "催AI — 按 \(settings.hotkeyPreset.displayLabel) 原地替你骂 AI"
             button.target = self
-            button.action = #selector(togglePopover(_:))
+            button.action = #selector(toggleMainWindow(_:))
         }
         statusItem = item
-
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.animates = true
-        pop.appearance = NSAppearance(named: .darkAqua)
-        pop.contentViewController = NSHostingController(rootView: PopoverView(controller: controller))
-        popover = pop
     }
 
     private func setupHotkeys() {
@@ -150,94 +184,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeyManager.ensureActive()
     }
 
-    @objc private func togglePopover(_ sender: Any?) {
-        if let panel = floatingPanel, panel.isVisible {
-            panel.orderOut(nil)
-            return
-        }
-        guard let popover else {
-            showFloatingPanel()
-            return
-        }
-        if popover.isShown {
-            popover.performClose(sender)
+    @objc private func menuShowWindow() {
+        showMainWindow()
+    }
+
+    @objc private func toggleMainWindow(_ sender: Any?) {
+        if let win = mainWindow, win.isVisible, win.isKeyWindow {
+            win.orderOut(nil)
         } else {
-            openPopoverOrFallback()
+            showMainWindow()
         }
     }
 
-    private func openPopoverOrFallback() {
+    private func showMainWindow() {
         refreshPermissionStatus(showFeedback: false)
-        guard let popover,
-              let button = statusItem?.button,
-              let buttonWindow = button.window,
-              buttonWindow.isVisible,
-              buttonWindow.frame.width > 0 else {
-            showFloatingPanel()
-            return
-        }
-
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-    }
-
-    private func showFloatingPanel() {
-        refreshPermissionStatus(showFeedback: false)
-        if let popover, popover.isShown {
-            popover.performClose(nil)
-        }
-
         guard let controller else { return }
-        let panel: NSPanel
-        if let existing = floatingPanel {
-            panel = existing
+
+        let window: NSWindow
+        if let existing = mainWindow {
+            window = existing
         } else {
             let hosting = NSHostingController(rootView: PopoverView(controller: controller))
-            let created = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 364, height: 550),
-                styleMask: [.titled, .closable, .utilityWindow],
+            let created = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 420, height: 630),
+                styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
             created.title = "催AI"
-            created.appearance = NSAppearance(named: .darkAqua)
+            created.titleVisibility = .hidden
             created.titlebarAppearsTransparent = true
-            created.backgroundColor = NSColor(srgbRed: 0.08, green: 0.085, blue: 0.10, alpha: 1.0)
+            created.isMovableByWindowBackground = true
+            created.appearance = NSAppearance(named: .darkAqua)
+            created.backgroundColor = NSColor(srgbRed: 0.067, green: 0.071, blue: 0.086, alpha: 1.0)
             created.isReleasedWhenClosed = false
-            created.level = .floating
             created.collectionBehavior = [.moveToActiveSpace]
+            created.delegate = self
             created.contentViewController = hosting
-            let fit = hosting.view.fittingSize
-            if fit.width > 0 && fit.height > 0 {
-                created.setContentSize(NSSize(width: max(364, fit.width), height: min(580, max(480, fit.height))))
-            }
-            floatingPanel = created
-            panel = created
+            created.setContentSize(NSSize(width: 420, height: 630))
+            created.center()
+            mainWindow = created
+            window = created
         }
 
-        let targetScreen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        if let frame = targetScreen?.visibleFrame {
-            let size = panel.frame.size
-            let x = frame.midX - size.width * 0.5
-            let y = frame.midY - size.height * 0.5
-            panel.setFrameOrigin(NSPoint(x: x, y: y))
-        } else {
-            panel.center()
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
         }
-
         NSApplication.shared.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func triggerTestVfx(level: IntensityLevel) {
         testVfxCombo = (testVfxCombo % 5) + 1
         let targetRect: CGRect
-        if let panel = floatingPanel, panel.isVisible {
-            let pf = panel.frame
-            targetRect = CGRect(x: pf.minX + 18, y: pf.minY + 48, width: pf.width - 36, height: 78)
-        } else if let popWindow = popover?.contentViewController?.view.window, popWindow.isVisible {
-            let pf = popWindow.frame
-            targetRect = CGRect(x: pf.minX + 18, y: pf.minY + 48, width: pf.width - 36, height: 78)
+        if let win = mainWindow, win.isVisible {
+            let wf = win.frame
+            targetRect = CGRect(x: wf.minX + 18, y: wf.minY + 46, width: wf.width - 36, height: 86)
         } else {
             targetRect = TextBridge.focusedInputScreenRect()
         }
@@ -303,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startPermissionPollingIfNeeded()
             hudOverlay.show(
                 title: "需要重新授予辅助功能权限",
-                subtitle: "双击「催AI.app」可打开面板查看引导",
+                subtitle: "点击程序坞「催AI」图标打开窗口查看引导",
                 isWarning: true
             )
             return
@@ -362,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startPermissionPollingIfNeeded()
             hudOverlay.show(
                 title: "需要重新授予辅助功能权限",
-                subtitle: "双击「催AI.app」可打开面板查看引导",
+                subtitle: "点击程序坞「催AI」图标打开窗口查看引导",
                 isWarning: true
             )
 
