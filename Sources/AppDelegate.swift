@@ -206,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             let hosting = NSHostingController(rootView: PopoverView(controller: controller))
             let created = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 420, height: 630),
+                contentRect: NSRect(x: 0, y: 0, width: 368, height: 420),
                 styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
@@ -221,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             created.collectionBehavior = [.moveToActiveSpace]
             created.delegate = self
             created.contentViewController = hosting
-            created.setContentSize(NSSize(width: 420, height: 630))
+            created.setContentSize(NSSize(width: 368, height: 420))
             created.center()
             mainWindow = created
             window = created
