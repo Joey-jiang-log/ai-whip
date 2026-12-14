@@ -87,6 +87,42 @@ public enum TextBridge {
     }
 
     @MainActor
+    public static func frontmostAppContext() -> FrontmostAppContext {
+        guard let frontApp = NSWorkspace.shared.frontmostApplication else {
+            return FrontmostAppContext(bundleID: "", appName: "", windowTitle: "", documentURL: "")
+        }
+
+        let bundleID = frontApp.bundleIdentifier ?? ""
+        let appName = frontApp.localizedName ?? ""
+        var windowTitle = ""
+        var documentURL = ""
+
+        let appElement = AXUIElementCreateApplication(frontApp.processIdentifier)
+        var winRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
+           let winRef {
+            let winElement = winRef as! AXUIElement
+            var titleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(winElement, kAXTitleAttribute as CFString, &titleRef) == .success,
+               let title = titleRef as? String {
+                windowTitle = title
+            }
+            var docRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(winElement, kAXDocumentAttribute as CFString, &docRef) == .success,
+               let doc = docRef as? String {
+                documentURL = doc
+            }
+        }
+
+        return FrontmostAppContext(
+            bundleID: bundleID,
+            appName: appName,
+            windowTitle: windowTitle,
+            documentURL: documentURL
+        )
+    }
+
+    @MainActor
     public static func focusedInputScreenRect() -> CGRect {
         let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
             ?? NSScreen.main?.frame.height

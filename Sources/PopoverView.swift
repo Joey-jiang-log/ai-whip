@@ -518,6 +518,21 @@ public struct PopoverView: View {
                             .frame(width: 196)
                         }
 
+                        Toggle("仅在 AI 工具中生效", isOn: $settings.onlyInAITools)
+                            .font(.system(size: 12))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+
+                        if settings.onlyInAITools {
+                            TextField("额外允许的应用或网页词（逗号分隔，可选）", text: $settings.customAllowedApps)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 11))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(MinimalPalette.hairline, lineWidth: 0.8))
+                        }
+
                         Toggle("收起为顶部灵动岛", isOn: Binding(
                             get: { settings.dynamicIslandEnabled },
                             set: { newValue in

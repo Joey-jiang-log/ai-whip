@@ -354,6 +354,8 @@ public final class AppSettings: ObservableObject {
         static let vfxIntensity = "aiwhip.vfxIntensity"
         static let soundEnabled = "aiwhip.soundEnabled"
         static let dynamicIslandEnabled = "aiwhip.dynamicIslandEnabled"
+        static let onlyInAITools = "aiwhip.onlyInAITools"
+        static let customAllowedApps = "aiwhip.customAllowedApps"
         static let llmConfig = "aiwhip.llmConfig"
         static let todayCount = "aiwhip.todayCount"
         static let maxComboToday = "aiwhip.maxComboToday"
@@ -401,6 +403,14 @@ public final class AppSettings: ObservableObject {
 
     @Published public var dynamicIslandEnabled: Bool {
         didSet { defaults.set(dynamicIslandEnabled, forKey: Keys.dynamicIslandEnabled) }
+    }
+
+    @Published public var onlyInAITools: Bool {
+        didSet { defaults.set(onlyInAITools, forKey: Keys.onlyInAITools) }
+    }
+
+    @Published public var customAllowedApps: String {
+        didSet { defaults.set(customAllowedApps, forKey: Keys.customAllowedApps) }
     }
 
     @Published public var llmConfig: LLMConfig {
@@ -474,6 +484,14 @@ public final class AppSettings: ObservableObject {
         } else {
             self.dynamicIslandEnabled = true
         }
+
+        if defaults.object(forKey: Keys.onlyInAITools) != nil {
+            self.onlyInAITools = defaults.bool(forKey: Keys.onlyInAITools)
+        } else {
+            self.onlyInAITools = true
+        }
+
+        self.customAllowedApps = defaults.string(forKey: Keys.customAllowedApps) ?? ""
 
         if let data = defaults.data(forKey: Keys.llmConfig),
            let decoded = try? JSONDecoder().decode(LLMConfig.self, from: data) {
@@ -571,5 +589,159 @@ public enum ComposerRectResolver {
             }
         }
         return best
+    }
+}
+
+public struct FrontmostAppContext: Equatable, Sendable {
+    public let bundleID: String
+    public let appName: String
+    public let windowTitle: String
+    public let documentURL: String
+
+    public init(bundleID: String, appName: String, windowTitle: String, documentURL: String) {
+        self.bundleID = bundleID
+        self.appName = appName
+        self.windowTitle = windowTitle
+        self.documentURL = documentURL
+    }
+}
+
+public enum AIContextDetector {
+    private static let selfBundleID = "com.aiwhip.desktop"
+
+    private static let browserBundleIDs: Set<String> = [
+        "com.google.chrome",
+        "com.google.chrome.canary",
+        "com.apple.safari",
+        "com.apple.safaritechnologypreview",
+        "company.thebrowser.browser",
+        "company.thebrowser.dia",
+        "com.microsoft.edgemac",
+        "com.brave.browser",
+        "org.mozilla.firefox",
+        "com.operasoftware.opera",
+        "com.vivaldi.vivaldi",
+        "com.kagi.kagimacos",
+        "org.chromium.chromium",
+        "ai.perplexity.comet"
+    ]
+
+    private static let aiDesktopBundleIDs: Set<String> = [
+        "com.google.antigravity",
+        "com.openai.chat",
+        "com.openai.codex",
+        "com.anthropic.claudefordesktop",
+        "com.todesktop.230313mzl4w4u92", // Cursor
+        "com.exafunction.windsurf",
+        "com.codeium.windsurf",
+        "com.microsoft.vscode",
+        "com.microsoft.vscodeinsiders",
+        "com.trae.app",
+        "com.bytedance.trae",
+        "dev.zed.zed",
+        // Terminals (used with Claude Code, Codex CLI, OpenCode, Gemini CLI, etc.)
+        "com.apple.terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.warp-stable",
+        "dev.warp.warp",
+        "com.mitchellh.ghostty",
+        "org.alacritty",
+        "io.alacritty",
+        "net.kovidgoyal.kitty",
+        "com.github.wez.wezterm",
+        "co.zeit.hyper",
+        // Dedicated AI desktop clients
+        "com.cherry-ai.cherrystudio",
+        "xyz.chatboxapp.app",
+        "ai.perplexity.mac",
+        "com.poe.mac",
+        "com.bytedance.doubao",
+        "com.tencent.yuanbao",
+        "com.moonshot.kimi",
+        "com.deepseek.chat",
+        "com.ollama.ollama",
+        "ai.elementlabs.lmstudio",
+        "jan.ai.app"
+    ]
+
+    private static let aiDesktopBundlePrefixes: [String] = [
+        "com.antigravity."
+    ]
+
+    private static let aiWebDomains: [String] = [
+        "chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com",
+        "aistudio.google.com", "deepseek.com", "kimi.com", "kimi.moonshot.cn",
+        "doubao.com", "yuanbao.tencent.com", "tongyi.aliyun.com", "qianwen.com",
+        "chat.qwen.ai", "perplexity.ai", "grok.com", "x.com/i/grok", "poe.com",
+        "yiyan.baidu.com", "chatglm.cn", "zhipuai.cn", "coze.cn", "coze.com",
+        "v0.dev", "bolt.new", "lovable.dev", "notebooklm.google.com",
+        "copilot.microsoft.com", "cursor.com", "manus.im", "genspark.ai",
+        "metaso.cn", "minimaxi.com", "hailuoai.com"
+    ]
+
+    private static let aiBrowserTabKeywords: [String] = [
+        "chatgpt", "claude", "gemini", "deepseek", "kimi", "豆包", "元宝",
+        "通义", "千问", "文心一言", "智谱", "清言", "扣子", "perplexity",
+        "grok", "poe", "copilot", "ai studio", "notebooklm", "codex",
+        "cursor", "trae", "antigravity", "manus", "海螺", "秘塔",
+        "ai助手", "ai 助手"
+    ]
+
+    private static let aiAppNameKeywords: [String] = [
+        "antigravity", "cursor", "claude", "chatgpt", "codex", "windsurf",
+        "trae", "deepseek", "kimi", "豆包", "元宝", "通义", "cherry studio",
+        "chatbox", "perplexity", "grok", "lm studio", "ollama"
+    ]
+
+    public static func isAllowed(
+        context: FrontmostAppContext,
+        onlyInAITools: Bool,
+        customKeywordsRaw: String = ""
+    ) -> Bool {
+        let bundle = context.bundleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if bundle == selfBundleID {
+            return false
+        }
+
+        if !onlyInAITools {
+            return true
+        }
+
+        let appName = context.appName.lowercased()
+        let title = context.windowTitle.lowercased()
+        let docURL = context.documentURL.lowercased()
+
+        let customKeywords = customKeywordsRaw
+            .components(separatedBy: CharacterSet(charactersIn: ",，;；\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+
+        if customKeywords.contains(where: { kw in
+            bundle.contains(kw) || appName.contains(kw) || title.contains(kw) || docURL.contains(kw)
+        }) {
+            return true
+        }
+
+        if browserBundleIDs.contains(bundle) {
+            if aiWebDomains.contains(where: { docURL.contains($0) }) {
+                return true
+            }
+            if aiBrowserTabKeywords.contains(where: { title.contains($0) }) {
+                return true
+            }
+            return false
+        }
+
+        if aiDesktopBundleIDs.contains(bundle) {
+            return true
+        }
+        if aiDesktopBundlePrefixes.contains(where: { bundle.hasPrefix($0) }) {
+            return true
+        }
+        if aiAppNameKeywords.contains(where: { appName.contains($0) }) {
+            return true
+        }
+
+        return false
     }
 }

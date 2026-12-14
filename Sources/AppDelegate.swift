@@ -336,6 +336,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
 
+        let frontContext = TextBridge.frontmostAppContext()
+        guard AIContextDetector.isAllowed(
+            context: frontContext,
+            onlyInAITools: settings.onlyInAITools,
+            customKeywordsRaw: settings.customAllowedApps
+        ) else {
+            return
+        }
+
         let targetLevel: IntensityLevel = escalate ? settings.cycleLevel() : settings.level
         let baseProfile = settings.makeProfile(combo: 1)
         let llmConfig = settings.llmConfig

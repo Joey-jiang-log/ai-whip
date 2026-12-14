@@ -32,6 +32,7 @@ enum RewriteEngineTests {
         testBerserkAndPersonalization()
         testSessionComboTracking()
         testComposerRectResolver()
+        testAIContextDetector()
         testAppSettingsPersistenceAndRollover()
         print("ALL TESTS PASSED")
     }
@@ -358,6 +359,71 @@ enum RewriteEngineTests {
         )
     }
 
+    private static func testAIContextDetector() {
+        // 1. Self app is ALWAYS blocked even when onlyInAITools == false
+        let selfCtx = FrontmostAppContext(bundleID: "com.aiwhip.desktop", appName: "催AI", windowTitle: "催AI", documentURL: "")
+        expectEqual(AIContextDetector.isAllowed(context: selfCtx, onlyInAITools: false), false, "Self app must always be blocked")
+
+        // 2. Known AI desktop apps, coding IDEs, and terminals -> ALLOWED
+        let allowedApps: [FrontmostAppContext] = [
+            FrontmostAppContext(bundleID: "com.google.antigravity", appName: "Antigravity", windowTitle: "workspace", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.antigravity.hans.wrapper.antigravity", appName: "Antigravity 中文", windowTitle: "workspace", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.openai.codex", appName: "ChatGPT", windowTitle: "ChatGPT", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.anthropic.claudefordesktop", appName: "Claude", windowTitle: "Claude", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.todesktop.230313mzl4w4u92", appName: "Cursor", windowTitle: "main.swift", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.microsoft.VSCode", appName: "Code", windowTitle: "app.ts", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.apple.Terminal", appName: "Terminal", windowTitle: "zsh", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.googlecode.iterm2", appName: "iTerm2", windowTitle: "claude", documentURL: ""),
+            FrontmostAppContext(bundleID: "dev.warp.Warp-Stable", appName: "Warp", windowTitle: "codex", documentURL: "")
+        ]
+        for ctx in allowedApps {
+            expectEqual(AIContextDetector.isAllowed(context: ctx, onlyInAITools: true), true, "Expected AI tool allowed: \(ctx.bundleID)")
+        }
+
+        // 3. Non-AI desktop apps (including apps containing "ai" like Mail / AirDroid / Safari) -> BLOCKED
+        let blockedApps: [FrontmostAppContext] = [
+            FrontmostAppContext(bundleID: "com.tencent.xinWeChat", appName: "WeChat", windowTitle: "微信", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.electron.lark", appName: "Feishu", windowTitle: "飞书", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.apple.Notes", appName: "Notes", windowTitle: "备忘录", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.apple.mail", appName: "Mail", windowTitle: "Inbox", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.sandstudio.airdroid", appName: "AirDroid", windowTitle: "AirDroid", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.cloudflare.1dot1dot1dot1.macos", appName: "Cloudflare WARP", windowTitle: "WARP", documentURL: "")
+        ]
+        for ctx in blockedApps {
+            expectEqual(AIContextDetector.isAllowed(context: ctx, onlyInAITools: true), false, "Expected non-AI app blocked: \(ctx.bundleID)")
+        }
+
+        // 4. Browsers: allow AI tabs, block non-AI tabs
+        let aiBrowserTabs: [FrontmostAppContext] = [
+            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "ChatGPT - Google Chrome", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "DeepSeek", documentURL: "https://chat.deepseek.com/"),
+            FrontmostAppContext(bundleID: "com.apple.Safari", appName: "Safari", windowTitle: "Google Gemini", documentURL: "https://gemini.google.com/app"),
+            FrontmostAppContext(bundleID: "company.thebrowser.Browser", appName: "Arc", windowTitle: "Kimi.ai - 帮你看更大的世界", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "豆包 - 字节跳动旗下 AI 智能助手", documentURL: "")
+        ]
+        for ctx in aiBrowserTabs {
+            expectEqual(AIContextDetector.isAllowed(context: ctx, onlyInAITools: true), true, "Expected AI browser tab allowed: \(ctx.windowTitle)")
+        }
+
+        let nonAiBrowserTabs: [FrontmostAppContext] = [
+            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "项目周报 - 飞书云文档 - Google Chrome", documentURL: "https://company.feishu.cn/docx/123"),
+            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "Inbox - Gmail - Google Chrome", documentURL: "https://mail.google.com"),
+            FrontmostAppContext(bundleID: "com.apple.Safari", appName: "Safari", windowTitle: "GitHub - Pull Requests", documentURL: "https://github.com/org/repo")
+        ]
+        for ctx in nonAiBrowserTabs {
+            expectEqual(AIContextDetector.isAllowed(context: ctx, onlyInAITools: true), false, "Expected non-AI browser tab blocked: \(ctx.windowTitle)")
+        }
+
+        // 5. Custom allowlist keyword matches browser tab or internal tool
+        let internalTab = FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "内部工作台 - Kwaishop Agent", documentURL: "")
+        expectEqual(AIContextDetector.isAllowed(context: internalTab, onlyInAITools: true, customKeywordsRaw: ""), false, "Unlisted internal tab blocked by default")
+        expectEqual(AIContextDetector.isAllowed(context: internalTab, onlyInAITools: true, customKeywordsRaw: "内部AI, kwaishop"), true, "Custom keyword allows matching tab")
+
+        // 6. Toggle off onlyInAITools allows WeChat
+        let wechat = FrontmostAppContext(bundleID: "com.tencent.xinWeChat", appName: "WeChat", windowTitle: "微信", documentURL: "")
+        expectEqual(AIContextDetector.isAllowed(context: wechat, onlyInAITools: false), true, "Disabling onlyInAITools allows non-AI apps")
+    }
+
     private static func testAppSettingsPersistenceAndRollover() {
         let suiteName = "com.aiwhip.tests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
@@ -373,6 +439,8 @@ enum RewriteEngineTests {
         expectEqual(settings.vfxIntensity, .brutal, "Default vfxIntensity should be .brutal")
         expectEqual(settings.soundEnabled, true, "Default soundEnabled should be true")
         expectEqual(settings.dynamicIslandEnabled, true, "Default dynamicIslandEnabled should be true")
+        expectEqual(settings.onlyInAITools, true, "Default onlyInAITools should be true")
+        expectEqual(settings.customAllowedApps, "", "Default customAllowedApps should be empty")
         expectEqual(settings.autoSend, false, "Default autoSend should be false")
         expectEqual(settings.todayCount, 0, "Initial todayCount should be 0")
 
@@ -384,6 +452,8 @@ enum RewriteEngineTests {
         settings.vfxIntensity = .crisp
         settings.soundEnabled = false
         settings.dynamicIslandEnabled = false
+        settings.onlyInAITools = false
+        settings.customAllowedApps = "kwaishop, internal-bot"
         settings.recordTrigger(combo: 4)
         settings.recordTrigger(combo: 2)
 
@@ -396,6 +466,8 @@ enum RewriteEngineTests {
         expectEqual(reloadedSameDay.vfxIntensity, .crisp, "vfxIntensity should persist")
         expectEqual(reloadedSameDay.soundEnabled, false, "soundEnabled should persist")
         expectEqual(reloadedSameDay.dynamicIslandEnabled, false, "dynamicIslandEnabled should persist")
+        expectEqual(reloadedSameDay.onlyInAITools, false, "onlyInAITools should persist")
+        expectEqual(reloadedSameDay.customAllowedApps, "kwaishop, internal-bot", "customAllowedApps should persist")
         expectEqual(reloadedSameDay.todayCount, 2, "todayCount should persist on same day")
         expectEqual(reloadedSameDay.maxComboToday, 4, "maxComboToday should keep highest combo")
         expectEqual(reloadedSameDay.totalCount, 2, "totalCount should persist")
