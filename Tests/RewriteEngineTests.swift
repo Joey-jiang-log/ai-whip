@@ -329,6 +329,7 @@ enum RewriteEngineTests {
         expectEqual(settings.hotkeyPreset, .rightOption, "Default hotkeyPreset should be .rightOption")
         expectEqual(settings.vfxIntensity, .brutal, "Default vfxIntensity should be .brutal")
         expectEqual(settings.soundEnabled, true, "Default soundEnabled should be true")
+        expectEqual(settings.dynamicIslandEnabled, true, "Default dynamicIslandEnabled should be true")
         expectEqual(settings.autoSend, false, "Default autoSend should be false")
         expectEqual(settings.todayCount, 0, "Initial todayCount should be 0")
 
@@ -339,6 +340,7 @@ enum RewriteEngineTests {
         settings.enabledFlavors = [.antiTodo, .cyberExecution]
         settings.vfxIntensity = .crisp
         settings.soundEnabled = false
+        settings.dynamicIslandEnabled = false
         settings.recordTrigger(combo: 4)
         settings.recordTrigger(combo: 2)
 
@@ -350,6 +352,7 @@ enum RewriteEngineTests {
         expectEqual(reloadedSameDay.enabledFlavors, [.antiTodo, .cyberExecution], "enabledFlavors should persist")
         expectEqual(reloadedSameDay.vfxIntensity, .crisp, "vfxIntensity should persist")
         expectEqual(reloadedSameDay.soundEnabled, false, "soundEnabled should persist")
+        expectEqual(reloadedSameDay.dynamicIslandEnabled, false, "dynamicIslandEnabled should persist")
         expectEqual(reloadedSameDay.todayCount, 2, "todayCount should persist on same day")
         expectEqual(reloadedSameDay.maxComboToday, 4, "maxComboToday should keep highest combo")
         expectEqual(reloadedSameDay.totalCount, 2, "totalCount should persist")

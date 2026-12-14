@@ -352,6 +352,7 @@ public final class AppSettings: ObservableObject {
         static let enabledFlavors = "aiwhip.enabledFlavors"
         static let vfxIntensity = "aiwhip.vfxIntensity"
         static let soundEnabled = "aiwhip.soundEnabled"
+        static let dynamicIslandEnabled = "aiwhip.dynamicIslandEnabled"
         static let llmConfig = "aiwhip.llmConfig"
         static let todayCount = "aiwhip.todayCount"
         static let maxComboToday = "aiwhip.maxComboToday"
@@ -395,6 +396,10 @@ public final class AppSettings: ObservableObject {
 
     @Published public var soundEnabled: Bool {
         didSet { defaults.set(soundEnabled, forKey: Keys.soundEnabled) }
+    }
+
+    @Published public var dynamicIslandEnabled: Bool {
+        didSet { defaults.set(dynamicIslandEnabled, forKey: Keys.dynamicIslandEnabled) }
     }
 
     @Published public var llmConfig: LLMConfig {
@@ -461,6 +466,12 @@ public final class AppSettings: ObservableObject {
             self.soundEnabled = defaults.bool(forKey: Keys.soundEnabled)
         } else {
             self.soundEnabled = true
+        }
+
+        if defaults.object(forKey: Keys.dynamicIslandEnabled) != nil {
+            self.dynamicIslandEnabled = defaults.bool(forKey: Keys.dynamicIslandEnabled)
+        } else {
+            self.dynamicIslandEnabled = true
         }
 
         if let data = defaults.data(forKey: Keys.llmConfig),

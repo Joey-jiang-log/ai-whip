@@ -70,6 +70,7 @@ for arch in "${ARCHS[@]}"; do
     "$ROOT/Sources/HotkeyManager.swift" \
     "$ROOT/Sources/TextBridge.swift" \
     "$ROOT/Sources/HudOverlay.swift" \
+    "$ROOT/Sources/DynamicIslandOverlay.swift" \
     "$ROOT/Sources/ImpactOverlay.swift" \
     "$ROOT/Sources/SoundFX.swift" \
     "$ROOT/Sources/PopoverView.swift" \

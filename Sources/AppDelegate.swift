@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var statusItem: NSStatusItem?
     private var mainWindow: NSWindow?
+    private var dynamicIsland: DynamicIslandOverlay?
     private var controller: AppController?
     private var permissionTimer: Timer?
     private var distributedObserver: NSObjectProtocol?
@@ -61,11 +62,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onTestVfx: { [weak self] level in
                 self?.triggerTestVfx(level: level)
             },
+            onDynamicIslandToggled: { [weak self] enabled in
+                guard let self else { return }
+                if enabled {
+                    if self.mainWindow?.isVisible != true {
+                        self.dynamicIsland?.show()
+                    }
+                } else {
+                    self.dynamicIsland?.hide()
+                }
+            },
             onQuit: {
                 NSApplication.shared.terminate(nil)
             }
         )
         self.controller = controller
+        self.dynamicIsland = DynamicIslandOverlay(
+            settings: settings,
+            onExpandMainWindow: { [weak self] in
+                self?.showMainWindow()
+            }
+        )
 
         distributedObserver = DistributedNotificationCenter.default().addObserver(
             forName: Self.showPanelNotification,
@@ -94,11 +111,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
+        if settings.dynamicIslandEnabled {
+            dynamicIsland?.show()
+        }
         return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
+        dynamicIsland?.hide()
         if let observer = distributedObserver {
             DistributedNotificationCenter.default().removeObserver(observer)
             distributedObserver = nil
@@ -191,12 +212,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func toggleMainWindow(_ sender: Any?) {
         if let win = mainWindow, win.isVisible, win.isKeyWindow {
             win.orderOut(nil)
+            if settings.dynamicIslandEnabled {
+                dynamicIsland?.show()
+            }
         } else {
             showMainWindow()
         }
     }
 
     private func showMainWindow() {
+        dynamicIsland?.hide()
         refreshPermissionStatus(showFeedback: false)
         guard let controller else { return }
 
@@ -371,6 +396,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .copiedForTerminal:
             settings.recordTrigger(combo: comboCount)
             fireFeedbackVFX(around: inputRect, level: targetLevel, combo: comboCount)
+            dynamicIsland?.pulse(
+                deltaMinutes: 2,
+                totalMinutes: settings.savedMinutesToday,
+                combo: comboCount,
+                level: targetLevel
+            )
             hudOverlay.show(
                 title: "\(targetLevel.hudPrefix) · 已转译并复制",
                 subtitle: "终端模式：直接按 ⌘V 粘贴"
@@ -379,6 +410,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .replacedInPlace(let isEmptySeed, let sent):
             settings.recordTrigger(combo: comboCount)
             fireFeedbackVFX(around: inputRect, level: targetLevel, combo: comboCount)
+            dynamicIsland?.pulse(
+                deltaMinutes: 2,
+                totalMinutes: settings.savedMinutesToday,
+                combo: comboCount,
+                level: targetLevel
+            )
 
             if settings.vfxIntensity == .off || escalate || sent || usedLLM {
                 let title: String

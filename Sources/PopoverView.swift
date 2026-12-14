@@ -22,6 +22,7 @@ public final class AppController: ObservableObject {
     public let onRequestPermission: () -> Void
     public let onRefreshPermission: () -> Void
     public let onTestVfx: (IntensityLevel) -> Void
+    public let onDynamicIslandToggled: (Bool) -> Void
     public let onQuit: () -> Void
 
     public init(
@@ -31,6 +32,7 @@ public final class AppController: ObservableObject {
         onRequestPermission: @escaping () -> Void,
         onRefreshPermission: @escaping () -> Void,
         onTestVfx: @escaping (IntensityLevel) -> Void,
+        onDynamicIslandToggled: @escaping (Bool) -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.settings = settings
@@ -40,6 +42,7 @@ public final class AppController: ObservableObject {
         self.onRequestPermission = onRequestPermission
         self.onRefreshPermission = onRefreshPermission
         self.onTestVfx = onTestVfx
+        self.onDynamicIslandToggled = onDynamicIslandToggled
         self.onQuit = onQuit
     }
 
@@ -514,6 +517,17 @@ public struct PopoverView: View {
                             .labelsHidden()
                             .frame(width: 196)
                         }
+
+                        Toggle("收起为顶部灵动岛", isOn: Binding(
+                            get: { settings.dynamicIslandEnabled },
+                            set: { newValue in
+                                settings.dynamicIslandEnabled = newValue
+                                controller.onDynamicIslandToggled(newValue)
+                            }
+                        ))
+                        .font(.system(size: 12))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
 
                         Toggle("打击音效", isOn: $settings.soundEnabled)
                             .font(.system(size: 12))
