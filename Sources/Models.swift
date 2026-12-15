@@ -661,11 +661,13 @@ public enum AIContextDetector {
         "com.deepseek.chat",
         "com.ollama.ollama",
         "ai.elementlabs.lmstudio",
-        "jan.ai.app"
+        "jan.ai.app",
+        "com.kuaishou.codeflicker.editor"
     ]
 
     private static let aiDesktopBundlePrefixes: [String] = [
-        "com.antigravity."
+        "com.antigravity.",
+        "com.kuaishou.codeflicker."
     ]
 
     private static let aiWebDomains: [String] = [
@@ -676,7 +678,7 @@ public enum AIContextDetector {
         "yiyan.baidu.com", "chatglm.cn", "zhipuai.cn", "coze.cn", "coze.com",
         "v0.dev", "bolt.new", "lovable.dev", "notebooklm.google.com",
         "copilot.microsoft.com", "cursor.com", "manus.im", "genspark.ai",
-        "metaso.cn", "minimaxi.com", "hailuoai.com"
+        "metaso.cn", "minimaxi.com", "hailuoai.com", "dataagent"
     ]
 
     private static let aiBrowserTabKeywords: [String] = [
@@ -684,13 +686,14 @@ public enum AIContextDetector {
         "通义", "千问", "文心一言", "智谱", "清言", "扣子", "perplexity",
         "grok", "poe", "copilot", "ai studio", "notebooklm", "codex",
         "cursor", "trae", "antigravity", "manus", "海螺", "秘塔",
-        "ai助手", "ai 助手"
+        "ai助手", "ai 助手", "dataagent", "data agent"
     ]
 
     private static let aiAppNameKeywords: [String] = [
         "antigravity", "cursor", "claude", "chatgpt", "codex", "windsurf",
         "trae", "deepseek", "kimi", "豆包", "元宝", "通义", "cherry studio",
-        "chatbox", "perplexity", "grok", "lm studio", "ollama"
+        "chatbox", "perplexity", "grok", "lm studio", "ollama",
+        "myflicker", "codeflicker", "dataagent"
     ]
 
     public static func isAllowed(

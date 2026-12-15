@@ -374,7 +374,9 @@ enum RewriteEngineTests {
             FrontmostAppContext(bundleID: "com.microsoft.VSCode", appName: "Code", windowTitle: "app.ts", documentURL: ""),
             FrontmostAppContext(bundleID: "com.apple.Terminal", appName: "Terminal", windowTitle: "zsh", documentURL: ""),
             FrontmostAppContext(bundleID: "com.googlecode.iterm2", appName: "iTerm2", windowTitle: "claude", documentURL: ""),
-            FrontmostAppContext(bundleID: "dev.warp.Warp-Stable", appName: "Warp", windowTitle: "codex", documentURL: "")
+            FrontmostAppContext(bundleID: "dev.warp.Warp-Stable", appName: "Warp", windowTitle: "codex", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.kuaishou.codeflicker.editor", appName: "MyFlicker", windowTitle: "准备撰写年度报告", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.kuaishou.codeflicker.computeruse", appName: "MyFlicker Computer Use", windowTitle: "MyFlicker", documentURL: "")
         ]
         for ctx in allowedApps {
             expectEqual(AIContextDetector.isAllowed(context: ctx, onlyInAITools: true), true, "Expected AI tool allowed: \(ctx.bundleID)")
@@ -399,7 +401,9 @@ enum RewriteEngineTests {
             FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "DeepSeek", documentURL: "https://chat.deepseek.com/"),
             FrontmostAppContext(bundleID: "com.apple.Safari", appName: "Safari", windowTitle: "Google Gemini", documentURL: "https://gemini.google.com/app"),
             FrontmostAppContext(bundleID: "company.thebrowser.Browser", appName: "Arc", windowTitle: "Kimi.ai - 帮你看更大的世界", documentURL: ""),
-            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "豆包 - 字节跳动旗下 AI 智能助手", documentURL: "")
+            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "豆包 - 字节跳动旗下 AI 智能助手", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.google.Chrome", appName: "Google Chrome", windowTitle: "DataAgent - Google Chrome", documentURL: ""),
+            FrontmostAppContext(bundleID: "com.apple.Safari", appName: "Safari", windowTitle: "工作台", documentURL: "https://dataagent.example.com/")
         ]
         for ctx in aiBrowserTabs {
             expectEqual(AIContextDetector.isAllowed(context: ctx, onlyInAITools: true), true, "Expected AI browser tab allowed: \(ctx.windowTitle)")
