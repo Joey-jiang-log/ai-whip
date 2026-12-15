@@ -533,7 +533,7 @@ public struct PopoverView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(MinimalPalette.hairline, lineWidth: 0.8))
                         }
 
-                        Toggle("收起为顶部灵动岛", isOn: Binding(
+                        Toggle("顶部灵动岛", isOn: Binding(
                             get: { settings.dynamicIslandEnabled },
                             set: { newValue in
                                 settings.dynamicIslandEnabled = newValue

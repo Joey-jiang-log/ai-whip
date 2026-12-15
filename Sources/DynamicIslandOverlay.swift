@@ -83,6 +83,7 @@ public final class DynamicIslandOverlay {
     private var panel: NSPanel?
     private var pulseWorkItem: DispatchWorkItem?
     private var screenObserver: NSObjectProtocol?
+    private var spaceObserver: NSObjectProtocol?
 
     public private(set) var isVisible: Bool = false
 
@@ -100,15 +101,36 @@ public final class DynamicIslandOverlay {
                 self.repositionPanel(animated: false)
             }
         }
+
+        self.spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isVisible else { return }
+                self.repositionPanel(animated: false)
+                self.panel?.orderFrontRegardless()
+            }
+        }
     }
 
     deinit {
         if let observer = screenObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        if let observer = spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
     }
 
     public func show() {
+        if isVisible, let panel {
+            repositionPanel(animated: false)
+            panel.orderFrontRegardless()
+            return
+        }
+
         let panel = ensurePanel()
         isVisible = true
         repositionPanel(animated: false)
@@ -388,7 +410,7 @@ private struct DynamicIslandView: View {
 
                 Spacer()
 
-                Text("点击展开")
+                Text("点击切换")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.white.opacity(0.45))
             }

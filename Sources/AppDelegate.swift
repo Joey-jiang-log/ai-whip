@@ -65,9 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onDynamicIslandToggled: { [weak self] enabled in
                 guard let self else { return }
                 if enabled {
-                    if self.mainWindow?.isVisible != true {
-                        self.dynamicIsland?.show()
-                    }
+                    self.dynamicIsland?.show()
                 } else {
                     self.dynamicIsland?.hide()
                 }
@@ -80,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.dynamicIsland = DynamicIslandOverlay(
             settings: settings,
             onExpandMainWindow: { [weak self] in
-                self?.showMainWindow()
+                self?.toggleMainWindow(nil)
             }
         )
 
@@ -98,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupStatusItem()
         setupHotkeys()
         showMainWindow()
+
+        if settings.dynamicIslandEnabled {
+            dynamicIsland?.show()
+        }
 
         if !trusted {
             startPermissionPollingIfNeeded()
@@ -233,7 +235,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func showMainWindow() {
-        dynamicIsland?.hide()
         refreshPermissionStatus(showFeedback: false)
         guard let controller else { return }
 
