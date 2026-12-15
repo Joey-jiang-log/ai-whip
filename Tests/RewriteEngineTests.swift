@@ -33,6 +33,8 @@ enum RewriteEngineTests {
         testSessionComboTracking()
         testComposerRectResolver()
         testAIContextDetector()
+        testCoreTaskPreservationNoDistortion()
+        testXqcBrutalToneVariety()
         testAppSettingsPersistenceAndRollover()
         print("ALL TESTS PASSED")
     }
@@ -426,6 +428,44 @@ enum RewriteEngineTests {
         // 6. Toggle off onlyInAITools allows WeChat
         let wechat = FrontmostAppContext(bundleID: "com.tencent.xinWeChat", appName: "WeChat", windowTitle: "微信", documentURL: "")
         expectEqual(AIContextDetector.isAllowed(context: wechat, onlyInAITools: false), true, "Disabling onlyInAITools allows non-AI apps")
+    }
+
+    private static func testCoreTaskPreservationNoDistortion() {
+        let task = "我是汇报，我需要你有一些表格呈现或者结构化呈现"
+        let brokenPrefixes = ["直接我是", "赶紧我是", "立刻我是", "去我是", "把我是"]
+        let codingJargon = ["TODO", "伪代码", "编译"]
+
+        for level in IntensityLevel.allCases {
+            for i in 0..<12 {
+                let out = RewriteEngine.rewrite(raw: task, level: level, variantIndex: i)
+                expect(out.contains(task), "Exact core task must be preserved verbatim for \(level)[\(i)]: \(out)")
+                for bad in brokenPrefixes {
+                    expect(!out.contains(bad), "Broken verb gluing '\(bad)' in: \(out)")
+                }
+                for jargon in codingJargon {
+                    expect(!out.contains(jargon), "Coding jargon '\(jargon)' must not leak into report task: \(out)")
+                }
+            }
+        }
+
+        let conditionalTask = "可以帮我对比一下这两个方案的优缺点吗？"
+        let outCond = RewriteEngine.rewrite(raw: conditionalTask, level: .sharp, variantIndex: 0)
+        expect(outCond.contains("对比一下这两个方案的优缺点"), "Core question must remain intact: \(outCond)")
+    }
+
+    private static func testXqcBrutalToneVariety() {
+        var furiousSet = Set<String>()
+        var berserkSet = Set<String>()
+        for i in 0..<12 {
+            let f = RewriteEngine.rewrite(raw: "继续干", level: .furious, variantIndex: i)
+            let b = RewriteEngine.rewrite(raw: "继续干", level: .berserk, variantIndex: i)
+            expect(!f.contains("。。") && !f.contains("！！"), "No double punctuation in furious: \(f)")
+            expect(!b.contains("。。") && !b.contains("！！"), "No double punctuation in berserk: \(b)")
+            furiousSet.insert(f)
+            berserkSet.insert(b)
+        }
+        expect(furiousSet.count >= 7, "Expected high variety in furious tier, got \(furiousSet.count)")
+        expect(berserkSet.count >= 8, "Expected high variety in berserk tier, got \(berserkSet.count)")
     }
 
     private static func testAppSettingsPersistenceAndRollover() {

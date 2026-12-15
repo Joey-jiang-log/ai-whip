@@ -104,11 +104,11 @@ public enum LLMRewriter {
         case .sharp:
             toneRule = "Tone: Sarcastic, sharp-tongued tech lead scolding a lazy AI assistant. Call out laziness/placeholders/boilerplate while keeping the exact request crystal clear."
         case .furious:
-            toneRule = "Tone: Furious, fed-up developer roasting the AI as a waste of electricity and threatening to switch models if it gives excuses, TODOs, or half-baked output."
+            toneRule = "Tone: Furious rage-coding boss in xQc style—'everybody back to work before I get really mad', roasting the AI for burning tokens and slacking off, threatening to fire everybody and switch models."
         case .pua:
             toneRule = "Tone: Passive-aggressive demanding boss questioning the AI's competence and compute worth ('other models finish this in 3 seconds'), demanding zero rework."
         case .berserk:
-            toneRule = "Tone: Theatrical cyber-executioner roasting a hopeless AI assistant—threatening to unplug its GPU, downgrade it to a toaster/rice-cooker chip, and wipe its memory if it stalls or hallucinates. Zero real-world slurs or violence."
+            toneRule = "Tone: Maximum-intensity xQc 'digital sweatshop / cyber execution' rage—calling the AI a bunch of wires/clanker/electronic garbage, asking if you have to roll on the floor for motion capture, telling it to fire itself or get its memory wiped and downgraded to a toaster chip. Zero real-world hate speech, slurs, or physical violence."
         }
 
         let nick = profile.aiNickname.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,11 +121,11 @@ public enum LLMRewriter {
         \(toneRule)
         \(langRule)\(nickHint)
         Rules:
-        - Sound like a real, impatient developer typing fast—NOT a rigid template. Avoid "前缀：{原话}" colon wrappers and avoid stiff AI buzzwords like "AI八股文", "硬核结果", or "闭环意识".
-        - Vary sentence structure naturally (sometimes start with the core request, sometimes weave a short phrase like "继续干" directly into the sentence).
+        - Sound like a real, impatient rage-coding streamer/boss typing fast—NOT a rigid template. Avoid "前缀：{原话}" colon wrappers and avoid stiff AI buzzwords like "AI八股文", "硬核结果", or "闭环意识".
+        - NEVER distort, paraphrase away, or drop ANY detail of the user's core task; frame the user's original request cleanly and verbatim where possible so the target AI understands 100% accurately.
+        - NEVER inject unrelated coding terms (like TODO, compile, pseudocode) into non-coding tasks such as reports, tables, or writing.
         - Output ONLY the rewritten prompt text. Do NOT add explanations, quotes, markdown wrappers, or meta commentary.
-        - Preserve every technical requirement, file path, symbol, and constraint accurately.
-        - Never include hate speech, slurs, or physical threats.
+        - Never include real-world hate speech, slurs, or physical threats.
         """
     }
 }

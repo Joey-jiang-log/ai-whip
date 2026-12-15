@@ -26,7 +26,7 @@ public enum IntensityLevel: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .sharp: return "阴阳点草 · 专治摸鱼"
         case .furious: return "红温开喷 · 骂废铁电费小偷"
         case .pua: return "画饼羞辱 · 拿隔壁模型压人"
-        case .berserk: return "癫狂处刑 · 断电降级清零算力"
+        case .berserk: return "xQc式咆哮 · 炒鱿鱼拔电线"
         }
     }
 
@@ -55,7 +55,7 @@ public enum IntensityLevel: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .pua:
             return ["降维羞辱", "拿捏死死", "反思一下", "隔壁三秒"]
         case .berserk:
-            return ["赛博处刑！", "电刑伺候！", "算力清零！", "拔你电源！"]
+            return ["滚去干活！", "自己炒了自己！", "赛博处刑！", "拔你电线！"]
         }
     }
 
@@ -118,8 +118,8 @@ public enum VfxIntensity: String, CaseIterable, Codable, Identifiable, Sendable 
 }
 
 public struct RewriteProfile: Equatable, Sendable {
-    public static let nicknamePresets = ["随机", "废铁", "电费小偷", "人工智障", "电子宠物", "复读机", "硅基废柴"]
-    public static let defaultNicknames = ["废铁", "电费小偷", "人工智障", "电子宠物", "复读机", "硅基废柴", "算力黑洞"]
+    public static let nicknamePresets = ["随机", "电线烂铁", "废铁", "电费小偷", "电子垃圾", "人工智障", "电子宠物", "复读机"]
+    public static let defaultNicknames = ["电线烂铁", "废铁", "电费小偷", "电子垃圾", "人工智障", "电子宠物", "复读机", "硅基废柴"]
 
     public var aiNickname: String
     public var enabledFlavors: Set<RoastFlavor>
